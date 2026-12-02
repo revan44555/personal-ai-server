@@ -1,0 +1,3 @@
+# Keep this file for lightweight Python utilities only.
+# Install GPU inference runtime (llama.cpp) in the Kaggle notebook
+# using the build instructions documented in kaggle/README.md.
