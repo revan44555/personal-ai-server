@@ -1,0 +1,8 @@
+{
+  "model_name": "REPLACE_WITH_SELECTED_MODEL",
+  "format": "GGUF",
+  "quantization": "Q4_K_M",
+  "dataset_path": "/kaggle/input/REPLACE_WITH_DATASET_NAME/model.gguf",
+  "context_length": 8192,
+  "notes": "Template only. Set the actual model and dataset path after selecting and testing a model."
+}
