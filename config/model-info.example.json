@@ -1,8 +1,8 @@
 {
-  "model_name": "REPLACE_WITH_SELECTED_MODEL",
+  "model_name": "qwen2.5-coder-7b-instruct",
   "format": "GGUF",
   "quantization": "Q4_K_M",
-  "dataset_path": "/kaggle/input/REPLACE_WITH_DATASET_NAME/model.gguf",
+  "dataset_path": "/kaggle/input/personal-ai-models/qwen2.5-coder-7b-instruct-q4_k_m.gguf",
   "context_length": 8192,
-  "notes": "Template only. Set the actual model and dataset path after selecting and testing a model."
+  "notes": "Baseline candidate. Verify the attached Dataset slug and filename before running."
 }
