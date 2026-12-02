@@ -1,0 +1,31 @@
+# Secrets and credentials
+.env
+.env.*
+!.env.example
+kaggle.json
+**/kaggle.json
+*.token
+*api_key*
+
+# Model weights and datasets (store these in Kaggle Datasets, not Git)
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.onnx
+models/
+datasets/
+
+# Python and notebook artifacts
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+.pytest_cache/
+
+# Logs and generated files
+*.log
+logs/
+.DS_Store
