@@ -7,7 +7,8 @@ The model weights must not be committed to GitHub. Use a separate Kaggle Dataset
 - Model: `Qwen/Qwen2.5-Coder-7B-Instruct-GGUF`
 - File: `qwen2.5-coder-7b-instruct-q4_k_m.gguf`
 - Quantization: Q4_K_M
-- Approximate file size: 4.7 GB
+- Size: 4.68 GB
+- SHA-256: `509287f78cb4d4cf6b3843734733b914b2c158e43e22a7f4bf5e963800894d3c`
 - Runtime context target: 8,192 tokens
 
 This is a conservative compatibility baseline, not a claim that it is the strongest coding model available.
@@ -26,6 +27,8 @@ This is a conservative compatibility baseline, not a claim that it is the strong
 7. Confirm the file appears at:
 
    `/kaggle/input/personal-ai-models/qwen2.5-coder-7b-instruct-q4_k_m.gguf`
+
+The SHA-256 above can be used to verify the downloaded file if you choose to run a one-time integrity check. The check reads the full 4.68 GB file and may take a few minutes.
 
 If remote URL import is unavailable, download the file once through a Kaggle notebook with Internet enabled, save it under `/kaggle/working`, save a notebook version, and create a Dataset from that notebook's output. Do not repeat the download on every inference session.
 
