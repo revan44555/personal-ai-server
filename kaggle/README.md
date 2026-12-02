@@ -1,21 +1,35 @@
 # Kaggle notebook workflow
 
-This folder contains the Kaggle-side setup for the temporary GPU inference experiment.
+This repository uses Kaggle as a manually operated, temporary GPU environment for personal ML inference experiments.
 
-## Planned workflow
+## Architecture
 
-1. Keep source code and notebook configuration in this GitHub repository.
-2. Store the model weights in a Kaggle Dataset; do not commit model files to Git.
-3. Attach that Dataset to a Kaggle Notebook with a GPU accelerator.
-4. Start the inference process only during a manual session.
-5. Stop the notebook session when finished.
+- GitHub: source code, scripts, notebook and configuration.
+- Kaggle Dataset: persistent model weights.
+- Kaggle Notebook: temporary GPU compute.
+- llama.cpp: CUDA inference runtime with OpenAI-compatible local HTTP routes.
+- Network binding: `127.0.0.1` only. No public tunnel or persistent hosting is configured.
 
-## Important constraints
+## Setup
 
-- A Kaggle Notebook is an interactive compute environment, not a guaranteed always-on API host.
-- Do not assume that a public tunnel or persistent API endpoint is permitted or reliable. Confirm current Kaggle rules before enabling network access or exposing a service.
-- Never put Kaggle API tokens, tunnel tokens, passwords, or private API keys in this repository or notebook source.
-- GPU memory and the running process are temporary; the Dataset is the persistent model storage.
-- Two T4 GPUs do not automatically behave like one 32 GB GPU. Multi-GPU model splitting requires explicit runtime support.
+1. Create the private Kaggle Dataset described in [MODEL_DATASET_SETUP.md](MODEL_DATASET_SETUP.md).
+2. Import `kaggle/personal-ai-server.ipynb` into Kaggle (or create a notebook and paste its cells).
+3. Attach the model Dataset as an input.
+4. Select a GPU accelerator and enable Internet for the first build.
+5. Run the notebook cells in order.
+6. Test the local endpoint using `/health` and `/v1/chat/completions`.
+7. Stop the inference process and then stop the Kaggle session in the UI.
 
-The exact model, build flags, notebook and API access method will be added after the model and platform constraints are verified.
+## Runtime notes
+
+- The initial CUDA build takes additional time and is not persisted automatically between sessions.
+- The model file persists in the Dataset; GPU memory and processes do not.
+- Start with an 8K context and one parallel slot to reduce VRAM pressure.
+- A single 7B Q4_K_M model is the initial target. Two T4 GPUs do not automatically act as one GPU; llama.cpp has explicit layer/tensor split modes, and tensor mode is experimental.
+- The notebook is configured for loopback access only. It is not a remotely reachable API endpoint for an Android app or external project.
+
+## Platform and security constraints
+
+Kaggle documents GPU quotas and temporary notebook sessions. Its Terms describe personal, non-commercial use; the Acceptable Use Policy prohibits resource abuse and activity unrelated to ML data science. Do not use keep-alive tricks, session cycling, public tunnels, or public inference hosting to bypass those limits. If you need an API reachable from outside Kaggle, use a provider that explicitly permits temporary API serving.
+
+Never commit Kaggle credentials, tunnel credentials, API keys, passwords, or model weights to GitHub. Keep model data in a private Kaggle Dataset unless redistribution is intentional and licensed.
