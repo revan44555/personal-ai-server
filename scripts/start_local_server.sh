@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-MODEL_PATH="${MODEL_PATH:-/kaggle/input/personal-ai-models/qwen2.5-coder-7b-instruct-q4_k_m.gguf}"
+MODEL_PATH="${MODEL_PATH:-/kaggle/input/personal-ai-models/gemma-4-E4B-it-Q4_K_M.gguf}"
 SERVER="$ROOT/llama.cpp/build/bin/llama-server"
 PORT="${PORT:-8000}"
 CTX_SIZE="${CTX_SIZE:-8192}"
@@ -16,6 +16,7 @@ if [ ! -f "$MODEL_PATH" ]; then
   exit 1
 fi
 
+# Gemma 4 needs llama.cpp's Jinja chat-template handling.
 # Intentionally bind to loopback only. Do not change to 0.0.0.0 or add a tunnel.
 exec "$SERVER" \
   --model "$MODEL_PATH" \
@@ -23,4 +24,5 @@ exec "$SERVER" \
   --port "$PORT" \
   --ctx-size "$CTX_SIZE" \
   --n-gpu-layers all \
-  --parallel 1
+  --parallel 1 \
+  --jinja
