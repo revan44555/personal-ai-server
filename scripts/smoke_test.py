@@ -4,20 +4,22 @@ import sys
 import requests
 
 base = os.environ.get("BASE_URL", "http://127.0.0.1:8000").rstrip("/")
+model = os.environ.get("MODEL_NAME", "gemma-4-E4B-it")
 try:
     health = requests.get(base + "/health", timeout=5)
     health.raise_for_status()
     response = requests.post(
         base + "/v1/chat/completions",
         json={
-            "model": os.environ.get("MODEL_NAME", "qwen2.5-coder-7b-instruct"),
+            "model": model,
             "messages": [
-                {"role": "user", "content": "Return only the Kotlin expression for the sum of two Int values."}
+                {"role": "user", "content": "Return only a Kotlin function that adds two Int values."}
             ],
             "temperature": 0.1,
-            "max_tokens": 80,
+            "max_tokens": 100,
+            "chat_template_kwargs": {"enable_thinking": False},
         },
-        timeout=180,
+        timeout=240,
     )
     response.raise_for_status()
     print(response.json()["choices"][0]["message"]["content"])
