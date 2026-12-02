@@ -11,11 +11,12 @@ Use a free Kaggle GPU session for up to about one hour when needed, then stop it
 **Implementation scaffold committed; not yet executed on Kaggle hardware.**
 
 - [x] Public GitHub repository and safe starter structure
-- [x] Select a conservative GGUF coding-model baseline
+- [x] Select Gemma 4 E4B IT Q4_K_M as the first model candidate
 - [x] Add Kaggle notebook, CUDA build script, local server launcher and smoke test
 - [x] Document one-time model Dataset setup
 - [ ] Create and attach the Kaggle model Dataset
 - [ ] Run the notebook on a real Kaggle GPU and record performance
+- [ ] Compare Gemma 4 with Qwen3.5-4B and other small coding models on identical project tasks
 - [ ] Verify any future external API access method against Kaggle policy
 
 ## Architecture
@@ -26,9 +27,16 @@ Use a free Kaggle GPU session for up to about one hour when needed, then stop it
 - llama.cpp: CUDA inference with OpenAI-compatible local endpoints
 - Server bind: `127.0.0.1` only; no public tunnel or always-on hosting
 
-## Baseline model
+## Selected model candidate
 
-Qwen2.5-Coder-7B-Instruct GGUF, Q4_K_M, approximately 4.7 GB, with an initial 8K context. It is a compatibility-first baseline, not a claim that it is the best coding model in December 2026. Newer models should be benchmarked before final selection.
+**Gemma 4 E4B IT**, GGUF **Q4_K_M**, from [Xylolabs on Hugging Face](https://huggingface.co/Xylolabs/gemma-4-E4B-it-GGUF).
+
+- File: `gemma-4-E4B-it-Q4_K_M.gguf`
+- Reported file size: approximately 4.98 GB
+- Initial context: 8,192 tokens
+- Runtime: llama.cpp with CUDA and `--jinja`
+
+This is the project's first candidate, not a proven final winner. The leaderboard result that motivated the choice is a small coding benchmark, not a direct test of our Kotlin/Java agent workflow. Real Kaggle execution and identical task-based comparisons are still required.
 
 ## Quick start
 
