@@ -1,8 +1,11 @@
 {
-  "model_name": "qwen2.5-coder-7b-instruct",
+  "model_name": "gemma-4-E4B-it",
+  "source": "Xylolabs/gemma-4-E4B-it-GGUF",
+  "filename": "gemma-4-E4B-it-Q4_K_M.gguf",
   "format": "GGUF",
   "quantization": "Q4_K_M",
-  "dataset_path": "/kaggle/input/personal-ai-models/qwen2.5-coder-7b-instruct-q4_k_m.gguf",
+  "dataset_path": "/kaggle/input/personal-ai-models/gemma-4-E4B-it-Q4_K_M.gguf",
   "context_length": 8192,
-  "notes": "Baseline candidate. Verify the attached Dataset slug and filename before running."
+  "recommended_gpu": "One NVIDIA T4 16 GB; begin with 8K context and one parallel slot.",
+  "notes": "Selected as the project's first Gemma 4 candidate. Q4_K_M is approximately 4.98 GB in the referenced GGUF repository. Not yet tested on Kaggle hardware; benchmark against Qwen3.5-4B and the previous Qwen2.5-Coder baseline before calling it the final winner."
 }
