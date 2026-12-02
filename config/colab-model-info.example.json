@@ -1,0 +1,13 @@
+{
+  "model_name": "gemma-4-E4B-it",
+  "source": "Xylolabs/gemma-4-E4B-it-GGUF",
+  "filename": "gemma-4-E4B-it-Q4_K_M.gguf",
+  "format": "GGUF",
+  "quantization": "Q4_K_M",
+  "drive_path": "MyDrive/personal-ai-server/models/gemma-4/gemma-4-E4B-it-Q4_K_M.gguf",
+  "local_path": "/content/models/gemma-4-E4B-it-Q4_K_M.gguf",
+  "context_length": 8192,
+  "gpu_target": "NVIDIA T4 16 GB, CUDA architecture 75",
+  "server_bind": "127.0.0.1",
+  "notes": "First model candidate. Validate real T4 inference and Kotlin/Java agent tasks before treating as final."
+}
