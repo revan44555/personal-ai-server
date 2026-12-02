@@ -1,0 +1,11 @@
+{
+  "model_name": "qwen2.5-coder-7b-instruct",
+  "source": "Qwen/Qwen2.5-Coder-7B-Instruct-GGUF",
+  "filename": "qwen2.5-coder-7b-instruct-q4_k_m.gguf",
+  "format": "GGUF",
+  "quantization": "Q4_K_M",
+  "dataset_path": "/kaggle/input/personal-ai-models/qwen2.5-coder-7b-instruct-q4_k_m.gguf",
+  "context_length": 8192,
+  "recommended_gpu": "One NVIDIA T4 16 GB is the initial target; multi-GPU is not required for this 7B quantized baseline.",
+  "notes": "Baseline candidate selected for reliable llama.cpp GGUF deployment. Benchmark against newer small coding models before treating it as the final best model."
+}
