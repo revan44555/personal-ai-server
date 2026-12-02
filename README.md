@@ -1,31 +1,43 @@
 # Personal AI Server
 
-A manually operated, temporary GPU inference experiment for personal coding and agent workflows.
+A manually operated, free-tier GPU inference and coding-agent workspace for Kotlin/Java development.
 
-## Goal
+## Current primary workflow: Google Colab
 
-Use a free Kaggle GPU session for up to about one hour when needed, then stop it manually. GitHub stores source and configuration; a private Kaggle Dataset stores the model weights.
+Kaggle was explored first, but the project now uses Google Colab because Kaggle phone verification blocked setup. The Colab runtime is temporary; Google Drive stores the model persistently.
 
-## Current status
+- GitHub: source, scripts, notebooks and agent rules
+- Google Drive: persistent Gemma 4 GGUF model
+- Google Colab: temporary GPU runtime (T4 when available)
+- llama.cpp: CUDA inference and OpenAI-compatible local API
+- Aider: coding agent running inside the same notebook runtime
+- API binding: `127.0.0.1` only; no public tunnel or always-on hosting
 
-**Implementation scaffold committed; not yet executed on Kaggle hardware.**
+## Repository status
 
 - [x] Public GitHub repository and safe starter structure
 - [x] Select Gemma 4 E4B IT Q4_K_M as the first model candidate
-- [x] Add Kaggle notebook, CUDA build script, local server launcher and smoke test
-- [x] Document one-time model Dataset setup
-- [ ] Create and attach the Kaggle model Dataset
-- [ ] Run the notebook on a real Kaggle GPU and record performance
-- [ ] Compare Gemma 4 with Qwen3.5-4B and other small coding models on identical project tasks
-- [ ] Verify any future external API access method against Kaggle policy
+- [x] Existing Kaggle workflow preserved as a legacy experiment
+- [x] Add Google Colab launcher notebook
+- [x] Add T4 CUDA build script and Colab setup documentation
+- [x] Add Kotlin and Java agent rules
+- [ ] Run Colab diagnostics and confirm actual GPU allocation
+- [ ] Build llama.cpp successfully on a real Colab T4
+- [ ] Download model to Drive and verify inference
+- [ ] Run Aider on a real Kotlin/Java repository and evaluate edits/tests
+- [ ] Record performance: model load time, VRAM, tokens/sec and task success
 
-## Architecture
+## Quick start
 
-- GitHub: source code, notebook, scripts and configuration
-- Kaggle Dataset: persistent model weights
-- Kaggle Notebook: temporary GPU runtime
-- llama.cpp: CUDA inference with OpenAI-compatible local endpoints
-- Server bind: `127.0.0.1` only; no public tunnel or always-on hosting
+1. Open [Colab launcher](https://colab.research.google.com/github/revan44555/personal-ai-server/blob/main/colab/colab-launcher.ipynb).
+2. Select **Runtime → Change runtime type → T4 GPU**, save, and run notebook cells in order.
+3. The first diagnostics cell checks `nvidia-smi` and `nvcc`. PyTorch CUDA status is informational; PyTorch can be CPU-only even when the C++ CUDA runtime is available.
+4. Authorize Google Drive. The notebook downloads the model to `MyDrive/personal-ai-server/models/gemma-4/` once and reuses it in later sessions.
+5. The notebook copies the model to local Colab storage, builds llama.cpp for CUDA architecture 75 (T4), starts the local API, and runs a Kotlin smoke test.
+6. Install/use Aider in the same runtime. Review `git diff` before committing or pushing any changes.
+7. Stop the server and disconnect the Colab runtime when finished.
+
+See [Colab workflow](colab/README.md) for diagnosis and details.
 
 ## Selected model candidate
 
@@ -34,24 +46,18 @@ Use a free Kaggle GPU session for up to about one hour when needed, then stop it
 - File: `gemma-4-E4B-it-Q4_K_M.gguf`
 - Reported file size: approximately 4.98 GB
 - Initial context: 8,192 tokens
-- Runtime: llama.cpp with CUDA and `--jinja`
+- Runtime: current llama.cpp with CUDA and `--jinja`
 
-This is the project's first candidate, not a proven final winner. The leaderboard result that motivated the choice is a small coding benchmark, not a direct test of our Kotlin/Java agent workflow. Real Kaggle execution and identical task-based comparisons are still required.
+This is the first candidate, not a proven final winner. Real Colab execution and task-based Kotlin/Java comparisons are still required.
 
-## Quick start
+## Important platform limitation
 
-1. Follow [Kaggle model Dataset setup](kaggle/MODEL_DATASET_SETUP.md).
-2. Import [the Kaggle notebook](kaggle/personal-ai-server.ipynb) into Kaggle.
-3. Attach the model Dataset and enable a GPU accelerator.
-4. Run notebook cells in order; first run compiles llama.cpp.
-5. Run the smoke test and then stop the process and Kaggle session.
+Colab GPU access and session duration are dynamic and not guaranteed. The notebook binds the model API to loopback only and uses it from Aider in the same runtime. It does **not** expose a public API endpoint for an Android app, IDE on another machine, or continuous remote service. Do not use tunnels or keep-alive workarounds to bypass platform limits.
 
-See [Kaggle workflow](kaggle/README.md) for constraints and troubleshooting.
+## Legacy Kaggle workflow
 
-## Important API limitation
-
-The notebook binds the API to loopback only. This lets the notebook test OpenAI-compatible requests, but it does **not** make the endpoint reachable from an Android app or another machine. Kaggle is not being treated as a general-purpose public API host. External access requires a separate provider or a platform-approved private connection.
+The original Kaggle experiment remains under [`kaggle/`](kaggle/README.md) for reference. It is not the current primary setup.
 
 ## Security
 
-Never commit credentials, `.env` files, Kaggle API tokens, tunnel tokens, passwords, model weights or generated private keys. Keep the model Dataset private unless redistribution is intentional and its licence permits it.
+Never commit credentials, `.env` files, GitHub tokens, tunnel tokens, passwords, private keys or model weights. The model is stored in Google Drive, not GitHub. Keep agent work scoped to the intended project and inspect diffs before accepting changes.
