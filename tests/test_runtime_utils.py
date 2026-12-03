@@ -99,6 +99,43 @@ class VerifyModelTests(unittest.TestCase):
             ru.verify_model(self.model, 10, None)
 
 
+class FindBackupTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_legacy_flat_bin_used_on_t4(self):
+        make_backup(self.root / "bin", with_info=False)
+        found, reason = ru.find_runtime_backup(self.root, "75", COMMIT)
+        self.assertEqual(found, self.root / "bin")
+        self.assertIn("existing bin/", reason)
+
+    def test_legacy_flat_bin_not_used_on_other_gpu(self):
+        make_backup(self.root / "bin", with_info=False)
+        found, _ = ru.find_runtime_backup(self.root, "80", COMMIT)
+        self.assertIsNone(found)
+
+    def test_legacy_incomplete_not_used(self):
+        d = make_backup(self.root / "bin", with_info=False)
+        (d / "libmtmd.so.1").unlink()
+        found, _ = ru.find_runtime_backup(self.root, "75", COMMIT)
+        self.assertIsNone(found)
+
+    def test_valid_sm_directory_preferred(self):
+        make_backup(self.root / "bin", with_info=False)
+        make_backup(self.root / "bin" / "sm75")
+        found, _ = ru.find_runtime_backup(self.root, "75", COMMIT)
+        self.assertEqual(found, self.root / "bin" / "sm75")
+
+    def test_nothing_usable(self):
+        found, reason = ru.find_runtime_backup(self.root, "75", COMMIT)
+        self.assertIsNone(found)
+        self.assertIn("no usable backup", reason)
+
+
 class ConfigTests(unittest.TestCase):
     def test_repository_config_loads(self):
         cfg = ru.load_config(Path(__file__).resolve().parents[1] / "config" / "model-config.json")
