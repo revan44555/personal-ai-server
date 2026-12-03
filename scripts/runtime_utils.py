@@ -23,6 +23,10 @@ REQUIRED_BIN_FILES = [
 
 BUILD_INFO_NAME = "build-info.json"
 
+# The original flat bin/ backup was built only for T4 (sm_75), so it is accepted for that GPU
+# even though it has no build-info.json.
+LEGACY_ARCH = "75"
+
 
 def query_gpu() -> tuple[str, str]:
     """Return (gpu_name, compute_capability such as '7.5') from nvidia-smi."""
@@ -79,6 +83,23 @@ def bin_backup_status(bin_dir: str | Path, expected_arch: str, expected_commit: 
     if info.get("llama_cpp_commit") != expected_commit:
         return False, f"built from llama.cpp {info.get('llama_cpp_commit')}, expected {expected_commit}"
     return True, f"valid backup (sm_{expected_arch}, commit {expected_commit[:7]})"
+
+
+def find_runtime_backup(drive_root: str | Path, arch: str, expected_commit: str) -> tuple[Path | None, str]:
+    """Return (directory, reason) for the first usable runtime backup, or (None, reason).
+
+    Order: bin/sm<arch>/ with a valid build-info.json, then the legacy flat bin/ directory
+    when the GPU is sm_75 and every required file is present.
+    """
+    root = Path(drive_root)
+    current = root / "bin" / f"sm{arch}"
+    ok, current_reason = bin_backup_status(current, arch, expected_commit)
+    if ok:
+        return current, current_reason
+    legacy = root / "bin"
+    if arch == LEGACY_ARCH and all((legacy / name).is_file() for name in REQUIRED_BIN_FILES):
+        return legacy, "using existing bin/ backup (built for sm_75; commit not recorded, so not verified)"
+    return None, f"no usable backup: sm{arch} -> {current_reason}; legacy bin/ -> not usable for sm_{arch}"
 
 
 def sha256_file(path: str | Path, chunk_size: int = 16 * 1024 * 1024) -> str:
