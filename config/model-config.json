@@ -1,0 +1,15 @@
+{
+  "model_name": "gemma-4-E4B-it",
+  "hf_repo_id": "Xylolabs/gemma-4-E4B-it-GGUF",
+  "hf_revision": "main",
+  "model_file": "gemma-4-E4B-it-Q4_K_M.gguf",
+  "expected_sha256": "",
+  "min_model_bytes": 4000000000,
+  "quantization": "Q4_K_M",
+  "context_length": 4096,
+  "port": 8000,
+  "llama_cpp_repo": "https://github.com/ggml-org/llama.cpp.git",
+  "llama_cpp_commit": "45b8962622cd60fd84454822e4ceb8744eb6a875",
+  "repo_ref": "main",
+  "drive_root": "MyDrive/personal-ai-server"
+}
