@@ -91,9 +91,9 @@ MyDrive/personal-ai-server/
         └── gemma-4-E4B-it-Q4_K_M.gguf.sha256
 ```
 
-A backup is used only if every required file exists, `build-info.json` is present, and its architecture and commit match the current GPU and config. Otherwise the notebook rebuilds it when `nvcc` is available.
+The notebook uses `bin/sm<arch>/` when it has every required file and a `build-info.json` matching the GPU and config. Otherwise, on a T4, it uses the flat `bin/` backup if all required files are present. If neither works, it rebuilds into `bin/sm<arch>/` when `nvcc` is available.
 
-**Migrating from the older layout:** earlier versions stored binaries directly in `MyDrive/personal-ai-server/bin/`. That layout is no longer read. The first run builds into `bin/sm75/`, which needs `nvcc`. You can delete the old flat `bin/` directory afterwards.
+**Existing backups:** the older flat layout (binaries directly in `MyDrive/personal-ai-server/bin/`) is still used for T4 (sm_75). The notebook uses it without rebuilding, provided every required file is present. Nothing needs to be moved. A build for another GPU is stored in `bin/sm<arch>/`.
 
 ## Runtime constraints
 
