@@ -18,9 +18,9 @@ The current saved `bin/` backup contains 23 top-level files and is approximately
 
 1. Open [colab-launcher.ipynb](colab-launcher.ipynb) in Google Colab.
 2. Select **Runtime → Change runtime type → T4 GPU**, save, then run cells from top to bottom.
-3. The diagnostics cell checks `nvidia-smi` and `nvcc`. A T4 is not guaranteed.
+3. The diagnostics cell checks `nvidia-smi`. The CUDA compiler (`nvcc`) is checked only if the Drive binary backup is incomplete and a rebuild is required. A T4 is not guaranteed.
 4. Authorize Google Drive when prompted.
-5. The launcher validates the required executable and shared libraries in Drive's `bin/` folder.
+5. The launcher validates the required executable and shared libraries in Drive's `bin/` folder, restores them locally, checks `--version`, and runs `ldd` to detect missing shared libraries.
 6. If the binary set is complete, it copies the files to `/content/llama.cpp/build/bin/`, sets `LD_LIBRARY_PATH` to that local directory and skips compilation.
 7. If the binary set is absent or incomplete, the launcher runs `scripts/build_llama_cpp_colab.sh`. That script builds llama.cpp for T4 (CUDA architecture 75) and copies the completed `build/bin` output to Drive.
 8. The model is reused from Drive and copied to `/content/models/gemma-4/` for inference.
