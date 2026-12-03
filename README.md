@@ -2,57 +2,73 @@
 
 A manually operated, free-tier GPU inference and coding-agent workspace for Kotlin/Java development.
 
-## Current primary workflow: Google Colab
+## Current primary workflow: Google Colab + persistent Google Drive artifacts
 
-Kaggle was explored first, but the project now uses Google Colab because Kaggle phone verification blocked setup. The Colab runtime is temporary; Google Drive stores the model persistently.
+The project uses Google Colab for temporary GPU compute and Google Drive for persistent model and compiled llama.cpp artifacts.
 
-- GitHub: source, scripts, notebooks and agent rules
-- Google Drive: persistent Gemma 4 GGUF model
-- Google Colab: temporary GPU runtime (T4 when available)
-- llama.cpp: CUDA inference and OpenAI-compatible local API
-- Aider: coding agent running inside the same notebook runtime
-- API binding: `127.0.0.1` only; no public tunnel or always-on hosting
+- **GitHub:** source code, scripts, notebook and agent rules
+- **Google Drive:** Gemma 4 GGUF model and the verified llama.cpp `build/bin` output
+- **Google Colab:** temporary GPU runtime (NVIDIA T4 when allocated)
+- **llama.cpp:** CUDA inference and OpenAI-compatible local API
+- **Aider:** coding agent running in the same notebook runtime
+- **Network binding:** `127.0.0.1` only; no public tunnel or always-on hosting
 
-## Repository status
+## Current verified state
 
-- [x] Public GitHub repository and safe starter structure
-- [x] Select Gemma 4 E4B IT Q4_K_M as the first model candidate
-- [x] Existing Kaggle workflow preserved as a legacy experiment
-- [x] Add Google Colab launcher notebook
-- [x] Add T4 CUDA build script and Colab setup documentation
-- [x] Add Kotlin and Java agent rules
-- [ ] Run Colab diagnostics and confirm actual GPU allocation
-- [ ] Build llama.cpp successfully on a real Colab T4
-- [ ] Download model to Drive and verify inference
+- [x] Repository and Colab launcher are in GitHub
+- [x] Gemma 4 E4B IT Q4_K_M model is stored in Google Drive
+- [x] NVIDIA T4 / CUDA 13.0 runtime was detected
+- [x] llama.cpp CUDA build completed for architecture 75
+- [x] Built `llama-server` reports version `1.1.0-dev`, commit `45b8962`
+- [x] The complete `build/bin` output was copied to Drive: 23 top-level files, approximately 0.31 GiB
+- [x] The Drive copy contains the server and required llama.cpp / CUDA shared libraries
+- [x] The saved binary's `--version` command was verified after setting `LD_LIBRARY_PATH`
+- [x] Model file was found in Drive and copied to Colab local storage
+- [ ] Complete server startup and OpenAI-compatible API smoke test in the updated launcher
 - [ ] Run Aider on a real Kotlin/Java repository and evaluate edits/tests
-- [ ] Record performance: model load time, VRAM, tokens/sec and task success
+- [ ] Record performance: load time, VRAM, tokens/sec and task success
+
+The compiled artifacts are **not** committed to GitHub. They are kept in Drive under `MyDrive/personal-ai-server/bin/`.
 
 ## Quick start
 
-1. Open [Colab launcher](https://colab.research.google.com/github/revan44555/personal-ai-server/blob/main/colab/colab-launcher.ipynb).
-2. Select **Runtime → Change runtime type → T4 GPU**, save, and run notebook cells in order.
-3. The first diagnostics cell checks `nvidia-smi` and `nvcc`. PyTorch CUDA status is informational; PyTorch can be CPU-only even when the C++ CUDA runtime is available.
-4. Authorize Google Drive. The notebook downloads the model to `MyDrive/personal-ai-server/models/gemma-4/` once and reuses it in later sessions.
-5. The notebook copies the model to local Colab storage, builds llama.cpp for CUDA architecture 75 (T4), starts the local API, and runs a Kotlin smoke test.
-6. Install/use Aider in the same runtime. Review `git diff` before committing or pushing any changes.
-7. Stop the server and disconnect the Colab runtime when finished.
+1. Open [the Colab launcher](https://colab.research.google.com/github/revan44555/personal-ai-server/blob/main/colab/colab-launcher.ipynb).
+2. Select **Runtime → Change runtime type → T4 GPU**, save, then run notebook cells in order.
+3. The diagnostics cell checks `nvidia-smi` and `nvcc`. A T4 is not guaranteed by Colab.
+4. Authorize Google Drive when prompted.
+5. The notebook checks `MyDrive/personal-ai-server/bin/`. If the saved binary set is complete, it restores those files into `/content/llama.cpp/build/bin/` and **skips the long CUDA compilation**.
+6. If the Drive binary set is missing or incomplete, the notebook builds llama.cpp for CUDA architecture 75 (T4) and copies the resulting `build/bin` files back to Drive for the next session.
+7. The notebook reuses the model at `MyDrive/personal-ai-server/models/gemma-4/gemma-4-E4B-it-Q4_K_M.gguf`, copies it to local Colab storage, starts the local API with a conservative 4,096-token context, and runs an API smoke test.
+8. Install/use Aider in the same runtime. Review `git diff` before committing or pushing any changes.
+9. Stop the server and disconnect the Colab runtime when finished.
 
-See [Colab workflow](colab/README.md) for diagnosis and details.
+See [the Colab workflow guide](colab/README.md) for restore behavior, build fallback and troubleshooting.
 
-## Selected model candidate
+## Selected model
 
 **Gemma 4 E4B IT**, GGUF **Q4_K_M**, from [Xylolabs on Hugging Face](https://huggingface.co/Xylolabs/gemma-4-E4B-it-GGUF).
 
 - File: `gemma-4-E4B-it-Q4_K_M.gguf`
-- Reported file size: approximately 4.98 GB
-- Initial context: 8,192 tokens
-- Runtime: current llama.cpp with CUDA and `--jinja`
+- Observed size in this setup: approximately 4.64 GiB
+- Initial context in the launcher: 4,096 tokens
+- Runtime: llama.cpp with CUDA and `--jinja`
 
-This is the first candidate, not a proven final winner. Real Colab execution and task-based Kotlin/Java comparisons are still required.
+This is the current working candidate. End-to-end API and coding-agent quality still need to be evaluated in the updated notebook.
 
-## Important platform limitation
+## Persistent paths
 
-Colab GPU access and session duration are dynamic and not guaranteed. The notebook binds the model API to loopback only and uses it from Aider in the same runtime. It does **not** expose a public API endpoint for an Android app, IDE on another machine, or continuous remote service. Do not use tunnels or keep-alive workarounds to bypass platform limits.
+| Artifact | Google Drive path |
+|---|---|
+| llama.cpp executable and shared libraries | `MyDrive/personal-ai-server/bin/` |
+| Gemma 4 model | `MyDrive/personal-ai-server/models/gemma-4/gemma-4-E4B-it-Q4_K_M.gguf` |
+
+The launcher restores Drive's `bin/` contents to `/content/llama.cpp/build/bin/`. This is intentional: the binary is run from Colab local storage, and `LD_LIBRARY_PATH` is set to that local directory so the shared libraries can be found.
+
+The Drive copy is a **runtime artifact backup**, not a full resumable CMake build directory. It avoids recompiling when the saved executable and required libraries are intact, but it does not preserve CMake's intermediate object files or compiler cache.
+
+## Platform limitations
+
+Colab GPU access and session duration are dynamic and not guaranteed. The model and compiled runtime artifacts persist in Drive, but the Colab process, local files and running server do not survive a runtime reset. The notebook binds the model API to loopback only and uses it from Aider in the same runtime. It does **not** expose a public API endpoint for an Android app, IDE on another machine, or continuous remote service. Do not use tunnels or keep-alive workarounds to bypass platform limits.
 
 ## Legacy Kaggle workflow
 
@@ -60,4 +76,4 @@ The original Kaggle experiment remains under [`kaggle/`](kaggle/README.md) for r
 
 ## Security
 
-Never commit credentials, `.env` files, GitHub tokens, tunnel tokens, passwords, private keys or model weights. The model is stored in Google Drive, not GitHub. Keep agent work scoped to the intended project and inspect diffs before accepting changes.
+Never commit credentials, `.env` files, GitHub tokens, tunnel tokens, passwords, private keys or model weights. The model and compiled binaries are stored in Google Drive, not GitHub. Keep agent work scoped to the intended project and inspect diffs before accepting changes.

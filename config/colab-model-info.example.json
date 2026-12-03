@@ -5,9 +5,14 @@
   "format": "GGUF",
   "quantization": "Q4_K_M",
   "drive_path": "MyDrive/personal-ai-server/models/gemma-4/gemma-4-E4B-it-Q4_K_M.gguf",
-  "local_path": "/content/models/gemma-4-E4B-it-Q4_K_M.gguf",
-  "context_length": 8192,
-  "gpu_target": "NVIDIA T4 16 GB, CUDA architecture 75",
+  "local_path": "/content/models/gemma-4/gemma-4-E4B-it-Q4_K_M.gguf",
+  "drive_binary_path": "MyDrive/personal-ai-server/bin/",
+  "local_binary_path": "/content/llama.cpp/build/bin/",
+  "context_length": 4096,
+  "gpu_target": "NVIDIA T4 16 GiB, CUDA architecture 75",
+  "cuda_toolkit": "13.0 (observed in verified runtime)",
+  "llama_cpp_version": "1.1.0-dev",
+  "llama_cpp_commit": "45b8962",
   "server_bind": "127.0.0.1",
-  "notes": "First model candidate. Validate real T4 inference and Kotlin/Java agent tasks before treating as final."
+  "notes": "The Colab launcher restores llama-server and shared libraries from Drive when complete; otherwise it builds and persists them. The Drive bin backup is not a complete CMake build tree. Validate end-to-end API inference and Kotlin/Java agent tasks."
 }

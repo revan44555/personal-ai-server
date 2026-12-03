@@ -7,7 +7,7 @@ kaggle.json
 *.token
 *api_key*
 
-# Model weights and datasets (store these in Kaggle Datasets, not Git)
+# Model weights and datasets (store these in Google Drive, not Git)
 *.gguf
 *.safetensors
 *.bin
@@ -16,6 +16,14 @@ kaggle.json
 *.onnx
 models/
 datasets/
+
+# Compiled llama.cpp artifacts (keep these in Google Drive, not Git) 
+/bin/ 
+/build/ 
+/llama.cpp/
+*.so
+*.so.*
+llama-server
 
 # Python and notebook artifacts
 __pycache__/
