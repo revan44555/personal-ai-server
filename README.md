@@ -24,8 +24,9 @@ The project uses Google Colab for temporary GPU compute and Google Drive for per
 - [x] The Drive copy contains the server and required llama.cpp / CUDA shared libraries
 - [x] The saved binary's `--version` command was verified after setting `LD_LIBRARY_PATH`
 - [x] Model file was found in Drive and copied to Colab local storage
-- [ ] Complete server startup and OpenAI-compatible API smoke test in the updated launcher
-- [ ] Run Aider on a real Kotlin/Java repository and evaluate edits/tests
+- [x] Colab `/health`, `/v1/models` and OpenAI-compatible Chat Completions verified
+- [x] Aider 0.86.2 connected to Gemma 4 and completed a one-file Kotlin edit
+- [ ] Validate Kotlin/Java compilation, project tests and multi-file edits
 - [ ] Record performance: load time, VRAM, tokens/sec and task success
 
 The compiled artifacts are **not** committed to GitHub. They are kept in Drive under `MyDrive/personal-ai-server/bin/`.
@@ -39,8 +40,9 @@ The compiled artifacts are **not** committed to GitHub. They are kept in Drive u
 5. The notebook checks `MyDrive/personal-ai-server/bin/`. If the saved binary set is complete, it restores those files into `/content/llama.cpp/build/bin/` and **skips the long CUDA compilation**.
 6. If the Drive binary set is missing or incomplete, the notebook builds llama.cpp for CUDA architecture 75 (T4) and copies the resulting `build/bin` files back to Drive for the next session.
 7. The notebook reuses the model at `MyDrive/personal-ai-server/models/gemma-4/gemma-4-E4B-it-Q4_K_M.gguf`, copies it to local Colab storage, starts the local API with a conservative 4,096-token context, disables Gemma's thinking mode for direct responses, and runs an API smoke test that rejects empty completions.
-8. Install/use Aider in the same runtime. Review `git diff` before committing or pushing any changes.
-9. Stop the server and disconnect the Colab runtime when finished.
+8. Install Aider in its isolated Python 3.12 environment, select the target files, and run a focused coding task. The notebook disables Aider auto-commits and dirty-file commits.
+9. If a Gradle/Maven Wrapper exists, the notebook offers to run the project test task. Review `git diff` (or the backup for a non-Git folder) before committing or pushing.
+10. Stop the server and disconnect the Colab runtime when finished.
 
 See [the Colab workflow guide](colab/README.md) for restore behavior, build fallback and troubleshooting.
 
@@ -53,7 +55,7 @@ See [the Colab workflow guide](colab/README.md) for restore behavior, build fall
 - Initial context in the launcher: 4,096 tokens
 - Runtime: llama.cpp with CUDA and `--jinja`
 
-This is the current working candidate. End-to-end API and coding-agent quality still need to be evaluated in the updated notebook.
+This is the current working candidate. Colab API inference and a one-file Kotlin edit through Aider 0.86.2 have been verified. Compilation, project tests and multi-file agent quality remain to be benchmarked.
 
 ## Persistent paths
 

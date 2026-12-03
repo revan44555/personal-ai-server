@@ -1,28 +1,42 @@
 #!/usr/bin/env python3
 import os
 import sys
+
 import requests
 
 base = os.environ.get("BASE_URL", "http://127.0.0.1:8000").rstrip("/")
 model = os.environ.get("MODEL_NAME", "gemma-4-E4B-it")
+
 try:
     health = requests.get(base + "/health", timeout=5)
     health.raise_for_status()
+
     response = requests.post(
         base + "/v1/chat/completions",
+        headers={"Authorization": "Bearer local"},
         json={
             "model": model,
             "messages": [
-                {"role": "user", "content": "Return only a Kotlin function that adds two Int values."}
+                {
+                    "role": "user",
+                    "content": "Reply with exactly: PERSONAL_AI_SERVER_OK",
+                }
             ],
             "temperature": 0.1,
-            "max_tokens": 100,
-            "chat_template_kwargs": {"enable_thinking": False},
+            "max_tokens": 32,
+            "stream": False,
         },
         timeout=240,
     )
     response.raise_for_status()
-    print(response.json()["choices"][0]["message"]["content"])
-except requests.RequestException as exc:
+    data = response.json()
+    choices = data.get("choices") or []
+    content = choices[0].get("message", {}).get("content") if choices else None
+
+    if not isinstance(content, str) or not content.strip():
+        raise RuntimeError(f"API returned an empty completion: {data}")
+
+    print(content.strip())
+except (requests.RequestException, ValueError, RuntimeError, KeyError) as exc:
     print(f"Local API test failed: {exc}", file=sys.stderr)
     raise SystemExit(1)
