@@ -102,6 +102,22 @@ def find_runtime_backup(drive_root: str | Path, arch: str, expected_commit: str)
     return None, f"no usable backup: sm{arch} -> {current_reason}; legacy bin/ -> not usable for sm_{arch}"
 
 
+def ensure_executables(directory: str | Path) -> list[str]:
+    """Give execute permission to every runtime file that is not a shared library.
+
+    Google Drive does not keep Unix execute bits, so copies from Drive need this.
+    Returns the names that were changed.
+    """
+    changed = []
+    for entry in Path(directory).iterdir():
+        if entry.is_file() and ".so" not in entry.name:
+            mode = entry.stat().st_mode
+            if not mode & 0o111:
+                entry.chmod(mode | 0o755)
+                changed.append(entry.name)
+    return changed
+
+
 def sha256_file(path: str | Path, chunk_size: int = 16 * 1024 * 1024) -> str:
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
