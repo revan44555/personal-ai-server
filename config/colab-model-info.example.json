@@ -14,5 +14,5 @@
   "llama_cpp_version": "1.1.0-dev",
   "llama_cpp_commit": "45b8962",
   "server_bind": "127.0.0.1",
-  "notes": "The Colab launcher restores llama-server and shared libraries from Drive when complete; otherwise it builds and persists them. The Drive bin backup is not a complete CMake build tree. Validate end-to-end API inference and Kotlin/Java agent tasks."
+  "notes": "Colab-only Gemma inference API. The notebook restores llama.cpp runtime files and model weights from Google Drive, then serves OpenAI-compatible endpoints on 127.0.0.1:8000. The endpoint is local to the Colab runtime, not a public or persistent API."
 }
