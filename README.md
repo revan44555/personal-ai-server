@@ -34,7 +34,7 @@ The compiled artifacts are **not** committed to GitHub. They are kept in Drive u
 
 1. Open [the Colab launcher](https://colab.research.google.com/github/revan44555/personal-ai-server/blob/main/colab/colab-launcher.ipynb).
 2. Select **Runtime → Change runtime type → T4 GPU**, save, then run notebook cells in order.
-3. The diagnostics cell checks `nvidia-smi` and `nvcc`. A T4 is not guaranteed by Colab.
+3. The diagnostics cell checks `nvidia-smi`. The CUDA compiler (`nvcc`) is checked only if the Drive binary backup is incomplete and a rebuild is required. A T4 is not guaranteed by Colab.
 4. Authorize Google Drive when prompted.
 5. The notebook checks `MyDrive/personal-ai-server/bin/`. If the saved binary set is complete, it restores those files into `/content/llama.cpp/build/bin/` and **skips the long CUDA compilation**.
 6. If the Drive binary set is missing or incomplete, the notebook builds llama.cpp for CUDA architecture 75 (T4) and copies the resulting `build/bin` files back to Drive for the next session.
