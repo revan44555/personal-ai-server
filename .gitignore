@@ -17,9 +17,9 @@ kaggle.json
 models/
 datasets/
 
-# Compiled llama.cpp artifacts (keep these in Google Drive, not Git) 
-/bin/ 
-/build/ 
+# Compiled llama.cpp artifacts (keep these in Google Drive, not Git)
+/bin/
+/build/
 /llama.cpp/
 *.so
 *.so.*
