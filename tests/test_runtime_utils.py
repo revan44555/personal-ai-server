@@ -136,6 +136,21 @@ class FindBackupTests(unittest.TestCase):
         self.assertIn("no usable backup", reason)
 
 
+class ExecutableTests(unittest.TestCase):
+    def test_binaries_get_execute_bit_and_libraries_do_not(self):
+        import os
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "llama-server").write_bytes(b"x")
+            (d / "libggml.so.1").write_bytes(b"x")
+            os.chmod(d / "llama-server", 0o644)
+            os.chmod(d / "libggml.so.1", 0o644)
+            changed = ru.ensure_executables(d)
+            self.assertEqual(changed, ["llama-server"])
+            self.assertTrue(os.stat(d / "llama-server").st_mode & 0o111)
+            self.assertFalse(os.stat(d / "libggml.so.1").st_mode & 0o111)
+
+
 class ConfigTests(unittest.TestCase):
     def test_repository_config_loads(self):
         cfg = ru.load_config(Path(__file__).resolve().parents[1] / "config" / "model-config.json")
