@@ -24,7 +24,7 @@ The current saved `bin/` backup contains 23 top-level files and is approximately
 6. If the binary set is complete, it copies the files to `/content/llama.cpp/build/bin/`, sets `LD_LIBRARY_PATH` to that local directory and skips compilation.
 7. If the binary set is absent or incomplete, the launcher runs `scripts/build_llama_cpp_colab.sh`. That script builds llama.cpp for T4 (CUDA architecture 75) and copies the completed `build/bin` output to Drive.
 8. The model is reused from Drive and copied to `/content/models/gemma-4/` for inference.
-9. The server starts on `127.0.0.1:8000` with `--ctx-size 4096`, `--n-gpu-layers 99`, `--parallel 1` and `--jinja`.
+9. The server starts on `127.0.0.1:8000` with `--ctx-size 4096`, `--n-gpu-layers 99`, `--parallel 1`, `--jinja` and `--chat-template-kwargs '{"enable_thinking":false}'`.
 10. The notebook waits for `/health`, sends a chat-completions smoke test, then optionally installs Aider.
 
 ## Why restore to local Colab storage?
