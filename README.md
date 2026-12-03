@@ -38,7 +38,7 @@ The compiled artifacts are **not** committed to GitHub. They are kept in Drive u
 4. Authorize Google Drive when prompted.
 5. The notebook checks `MyDrive/personal-ai-server/bin/`. If the saved binary set is complete, it restores those files into `/content/llama.cpp/build/bin/` and **skips the long CUDA compilation**.
 6. If the Drive binary set is missing or incomplete, the notebook builds llama.cpp for CUDA architecture 75 (T4) and copies the resulting `build/bin` files back to Drive for the next session.
-7. The notebook reuses the model at `MyDrive/personal-ai-server/models/gemma-4/gemma-4-E4B-it-Q4_K_M.gguf`, copies it to local Colab storage, starts the local API with a conservative 4,096-token context, and runs an API smoke test.
+7. The notebook reuses the model at `MyDrive/personal-ai-server/models/gemma-4/gemma-4-E4B-it-Q4_K_M.gguf`, copies it to local Colab storage, starts the local API with a conservative 4,096-token context, disables Gemma's thinking mode for direct responses, and runs an API smoke test that rejects empty completions.
 8. Install/use Aider in the same runtime. Review `git diff` before committing or pushing any changes.
 9. Stop the server and disconnect the Colab runtime when finished.
 
