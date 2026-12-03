@@ -1,39 +1,62 @@
 #!/usr/bin/env bash
+# Reproducible CUDA build of llama.cpp's llama-server for a Colab GPU.
+#
+# Environment inputs:
+#   LLAMA_CPP_REF   full 40-character commit SHA to build (required)
+#   ROOT            working root (default /content)
+#   CUDA_ARCH       CUDA architecture without a dot, e.g. 75 (default: detected from nvidia-smi)
+#   PERSIST_BIN_DIR if set, the finished bin/ directory is copied there together with build-info.json
 set -euo pipefail
 
-# Reproducible Google Colab / NVIDIA T4 build.
-# T4 compute capability = 7.5. The verified runtime was llama.cpp commit 45b8962.
 ROOT="${ROOT:-/content}"
 SRC="$ROOT/llama.cpp"
 BUILD="$SRC/build"
 PERSIST_BIN_DIR="${PERSIST_BIN_DIR:-}"
-LLAMA_CPP_REF="${LLAMA_CPP_REF:-45b8962622cd60fd84454822e4ceb8744eb6a875}"
+LLAMA_CPP_REPO="${LLAMA_CPP_REPO:-https://github.com/ggml-org/llama.cpp.git}"
+LLAMA_CPP_REF="${LLAMA_CPP_REF:?LLAMA_CPP_REF must be set to a full llama.cpp commit SHA}"
 
-command -v nvidia-smi >/dev/null 2>&1 || { echo "nvidia-smi not found; no NVIDIA runtime visible." >&2; exit 1; }
+if [[ ! "$LLAMA_CPP_REF" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "LLAMA_CPP_REF must be a full 40-character commit SHA, got: $LLAMA_CPP_REF" >&2
+  exit 1
+fi
+
+for tool in nvidia-smi nvcc cmake git; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "$tool not found." >&2; exit 1; }
+done
 nvidia-smi
-command -v nvcc >/dev/null 2>&1 || { echo "nvcc not found; CUDA toolkit/compiler unavailable." >&2; exit 1; }
 nvcc --version
-command -v cmake >/dev/null 2>&1 || { echo "cmake not found." >&2; exit 1; }
-command -v git >/dev/null 2>&1 || { echo "git not found." >&2; exit 1; }
+
+GPU_CC="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -n1 | tr -d '. ')"
+CUDA_ARCH="${CUDA_ARCH:-$GPU_CC}"
+if [ "$CUDA_ARCH" != "$GPU_CC" ]; then
+  echo "CUDA_ARCH=$CUDA_ARCH does not match this GPU (compute capability $GPU_CC). Build on the target GPU." >&2
+  exit 1
+fi
+CUDA_VERSION="$(nvcc --version | sed -n 's/.*release \([0-9.]*\).*/\1/p')"
 
 if [ ! -d "$SRC/.git" ]; then
   if [ -e "$SRC" ] && [ -n "$(find "$SRC" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
     echo "Source path exists but is not a Git checkout: $SRC" >&2
-    echo "Move or remove that directory before running the fallback build." >&2
+    echo "Move or remove that directory before running the build." >&2
     exit 1
   fi
   mkdir -p "$SRC"
-  git -C "$SRC" init
-  git -C "$SRC" remote add origin https://github.com/ggml-org/llama.cpp.git
+  git -C "$SRC" init -q
+  git -C "$SRC" remote add origin "$LLAMA_CPP_REPO"
 fi
 
 git -C "$SRC" fetch --depth 1 origin "$LLAMA_CPP_REF"
 git -C "$SRC" checkout --detach FETCH_HEAD
-echo "Building llama.cpp ref: $(git -C "$SRC" rev-parse --short HEAD)"
+ACTUAL_COMMIT="$(git -C "$SRC" rev-parse HEAD)"
+if [ "$ACTUAL_COMMIT" != "$LLAMA_CPP_REF" ]; then
+  echo "Checked out $ACTUAL_COMMIT instead of $LLAMA_CPP_REF" >&2
+  exit 1
+fi
+echo "Building llama.cpp $ACTUAL_COMMIT for sm_$CUDA_ARCH (CUDA $CUDA_VERSION)"
 
 cmake -S "$SRC" -B "$BUILD" \
   -DGGML_CUDA=ON \
-  -DCMAKE_CUDA_ARCHITECTURES=75 \
+  -DCMAKE_CUDA_ARCHITECTURES="$CUDA_ARCH" \
   -DCMAKE_BUILD_TYPE=Release \
   -DLLAMA_BUILD_SERVER=ON
 
@@ -44,8 +67,19 @@ test -x "$BUILD/bin/llama-server"
 
 if [ -n "$PERSIST_BIN_DIR" ]; then
   mkdir -p "$PERSIST_BIN_DIR"
+  # Remove the marker first so an interrupted copy can never look complete.
+  rm -f "$PERSIST_BIN_DIR/build-info.json"
   cp -a "$BUILD/bin/." "$PERSIST_BIN_DIR/"
   test -x "$PERSIST_BIN_DIR/llama-server"
-  echo "Persisted llama.cpp runtime files to: $PERSIST_BIN_DIR"
+  cat > "$PERSIST_BIN_DIR/build-info.json" << JSON
+{
+  "llama_cpp_commit": "$ACTUAL_COMMIT",
+  "cuda_arch": "$CUDA_ARCH",
+  "gpu_compute_cap": "$GPU_CC",
+  "cuda_version": "$CUDA_VERSION",
+  "built_at_utc": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+}
+JSON
+  echo "Persisted runtime to $PERSIST_BIN_DIR"
   du -sh "$PERSIST_BIN_DIR"
 fi
