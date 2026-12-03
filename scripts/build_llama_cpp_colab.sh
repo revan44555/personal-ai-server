@@ -7,7 +7,7 @@ ROOT="${ROOT:-/content}"
 SRC="$ROOT/llama.cpp"
 BUILD="$SRC/build"
 PERSIST_BIN_DIR="${PERSIST_BIN_DIR:-}"
-LLAMA_CPP_REF="${LLAMA_CPP_REF:-45b8962}"
+LLAMA_CPP_REF="${LLAMA_CPP_REF:-45b8962622cd60fd84454822e4ceb8744eb6a875}"
 
 command -v nvidia-smi >/dev/null 2>&1 || { echo "nvidia-smi not found; no NVIDIA runtime visible." >&2; exit 1; }
 nvidia-smi
@@ -22,7 +22,9 @@ if [ ! -d "$SRC/.git" ]; then
     echo "Move or remove that directory before running the fallback build." >&2
     exit 1
   fi
-  git clone https://github.com/ggml-org/llama.cpp.git "$SRC"
+  mkdir -p "$SRC"
+  git -C "$SRC" init
+  git -C "$SRC" remote add origin https://github.com/ggml-org/llama.cpp.git
 fi
 
 git -C "$SRC" fetch --depth 1 origin "$LLAMA_CPP_REF"
