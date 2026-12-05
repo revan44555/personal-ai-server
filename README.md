@@ -38,10 +38,6 @@ Save these output directories as a Kaggle Dataset. If you chose the model from a
 
 Runtime artifacts are accepted only when the manifest matches the exact llama.cpp commit, includes the current GPU compute capability, and validates the hashes of all required runtime files.
 
-### Google Drive runtime restore
-
-For runtime archives, the Kaggle launcher probes Google Drive byte-range support before starting parallel transfer. When supported, it downloads 8 MiB ranges with at most four concurrent connections. Every response must be HTTP 206 with the exact requested `Content-Range` and byte count; the assembled archive is checked against Drive's MD5 metadata before it can be extracted. If Drive ignores Range requests, the launcher automatically uses the sequential downloader. Transient range failures are retried with bounded backoff. Failed or incomplete downloads remain temporary and are never promoted as a usable cache. The extracted runtime still passes the existing llama.cpp/CUDA compatibility, ELF and per-file SHA-256 checks.
-
 ## Configuration
 
 All shared model and build settings live in config/model-config.json.
@@ -82,10 +78,6 @@ Omit the Authorization header when LLAMA_API_KEY is unset. In Kaggle, create a N
 After the Kaggle launcher completes its API smoke test, run the **Cloudflare Quick Tunnel** cell (section 6). Before starting it, create a Kaggle Notebook Secret named `LLAMA_API_KEY`; the tunnel cell refuses to start without it and verifies `/v1/models` through the generated HTTPS URL using that key. The key is never printed or passed to the `cloudflared` process.
 
 The launcher downloads the official Cloudflare `cloudflared` Linux binary for the detected architecture and starts a temporary Quick Tunnel to `http://127.0.0.1:8000`. The generated `https://*.trycloudflare.com` hostname changes between sessions and works only while the Kaggle session and tunnel process remain active. The existing 55-minute API TTL also shuts down the tunnel. Quick Tunnels are for development/testing, not production; anyone who knows the URL can reach the public edge, so keep API authentication enabled and do not publish the URL or API key. Quick Tunnels do not support Server-Sent Events (SSE) and have a 200 in-flight request limit; use non-streaming chat requests (`stream: false`) for this temporary route. See [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
-
-## OpenAI compatibility
-
-The Kaggle smoke test validates the actual `llama-server` implementation: model listing, Bearer authentication, non-streaming Chat Completions, and local SSE streaming. See [docs/openai-compatibility.md](docs/openai-compatibility.md) for the tested contract, SDK configuration, and unsupported/unverified features. Cloudflare Quick Tunnel does not support SSE, so public tunnel requests must use `stream: false`.
 
 ## CUDA build
 
