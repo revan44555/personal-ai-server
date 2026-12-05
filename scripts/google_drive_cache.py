@@ -23,6 +23,8 @@ class _RangeUnsupported(DriveCacheError):
     """Internal signal: server ignored byte ranges; use the sequential path."""
 
 
+class _RangeRetryable(DriveCacheError):
+    """A partial response was truncated or had a retryable transfer-length error."""
 
 
 def _write_progress(label: str, done: int, total: int, started: float) -> None:
@@ -231,9 +233,12 @@ class DriveCache:
                             raise _RangeUnsupported(
                                 "Drive stopped honoring Range requests; switching to safe sequential download."
                             )
-                        if response.status_code in (429, 500, 502, 503, 504):
+                        if response.status_code in (408, 425, 429, 500, 502, 503, 504):
                             retry_after = response.headers.get("Retry-After", "")
-                            delay = min(float(retry_after), 20.0) if retry_after.isdigit() else min(2 ** attempt, 8)
+                            try:
+                                delay = min(max(float(retry_after), 0.0), 20.0)
+                            except (TypeError, ValueError):
+                                delay = min(2 ** attempt, 8)
                             last_error = DriveCacheError(
                                 f"Transient Drive HTTP {response.status_code} for bytes {start}-{end}"
                             )
@@ -256,7 +261,7 @@ class DriveCache:
                             )
                         length = response.headers.get("Content-Length")
                         if length and int(length) != expected:
-                            raise DriveCacheError(
+                            raise _RangeRetryable(
                                 f"Drive range length mismatch for {start}-{end}: {length} != {expected}"
                             )
                         done = 0
@@ -270,18 +275,25 @@ class DriveCache:
                                         f"Drive sent too many bytes for range {start}-{end}"
                                     )
                                 handle.write(block)
-                                progress(len(block))
                         if done != expected:
-                            raise DriveCacheError(
+                            raise _RangeRetryable(
                                 f"Truncated Drive range {start}-{end}: {done}/{expected} bytes"
                             )
                         temporary.replace(part_path)
+                        # Count bytes only after the complete range has been validated.
+                        # A failed attempt must not inflate progress when it is retried.
+                        progress(expected)
                         return
                     finally:
                         response.close()
             except _RangeUnsupported:
                 temporary.unlink(missing_ok=True)
                 raise
+            except _RangeRetryable as exc:
+                last_error = exc
+                if attempt < 3:
+                    time.sleep(min(2 ** attempt, 8))
+                    continue
             except requests.RequestException as exc:
                 last_error = exc
                 if attempt < 3:
@@ -380,6 +392,11 @@ class DriveCache:
             shutil.rmtree(parts_dir, ignore_errors=True)
             self._download_sequential(file_id, destination, total, expected_md5, name)
             return True
+        except (DriveCacheError, requests.RequestException) as exc:
+            print(f"Drive range probe failed: {exc} Falling back to sequential download.")
+            shutil.rmtree(parts_dir, ignore_errors=True)
+            self._download_sequential(file_id, destination, total, expected_md5, name)
+            return True
 
         segments = self._range_segments(total, chunk_size)
         progress_lock = threading.Lock()
@@ -426,6 +443,15 @@ class DriveCache:
             print(f"\nDrive range support changed during transfer: {exc}")
             temporary.unlink(missing_ok=True)
             shutil.rmtree(parts_dir, ignore_errors=True)
+            self._download_sequential(file_id, destination, total, expected_md5, name)
+            return True
+        except (DriveCacheError, requests.RequestException) as exc:
+            # Range support can be advertised but still fail under throttling or edge
+            # instability. Discard every partial range and retry the complete archive
+            # through the known sequential path before reporting a cache miss.
+            temporary.unlink(missing_ok=True)
+            shutil.rmtree(parts_dir, ignore_errors=True)
+            print(f"Parallel Drive download failed: {exc}. Retrying sequentially.")
             self._download_sequential(file_id, destination, total, expected_md5, name)
             return True
         except Exception:
