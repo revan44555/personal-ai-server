@@ -157,9 +157,9 @@ class DriveCache:
         return start, end, total
 
     @staticmethod
-    def _verify_download(path: Path, expected_size: int, expected_md5: str | None) -> None:
+    def _verify_download(path: Path, expected_size: int | None, expected_md5: str | None) -> None:
         actual_size = path.stat().st_size
-        if actual_size != expected_size:
+        if expected_size is not None and expected_size > 0 and actual_size != expected_size:
             raise DriveCacheError(
                 f"Incomplete Drive download: {actual_size}/{expected_size} bytes"
             )
@@ -325,7 +325,8 @@ class DriveCache:
                 if total:
                     _write_progress(f"Drive download {name}", done, total, started)
                     _finish_progress()
-                self._verify_download(temporary, total, expected_md5)
+                response_size = int(response.headers.get("Content-Length", "0") or 0)
+                self._verify_download(temporary, total or response_size or None, expected_md5)
                 temporary.replace(destination)
                 return
             except (requests.RequestException, DriveCacheError) as exc:
