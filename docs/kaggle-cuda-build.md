@@ -5,7 +5,7 @@
 1. Enable Internet and select a Kaggle GPU.
 2. Run kaggle/kaggle-launcher.ipynb.
 3. On the first run, the notebook resolves the Hugging Face model revision, downloads the configured GGUF, verifies its magic and SHA-256, and builds llama.cpp from the exact commit in config/model-config.json.
-4. Save the notebook version with outputs. Reuse model-cache/ and llama-runtime/ as Kaggle Input Datasets on later sessions.
+4. Save the notebook version with outputs. Reuse model-cache/ and llama-runtime/ as Kaggle Input Datasets on later sessions. If the model was selected from an existing Kaggle Input Dataset, keep that original model Dataset attached too; model-cache/ then contains its writable SHA-256 manifest and source metadata, not a duplicate 5 GB model copy.
 
 ## Runtime acceptance criteria
 
@@ -16,7 +16,7 @@ A runtime Dataset must contain the llama-server executable and shared libraries,
 - CUDA Toolkit version;
 - SHA-256 for every required executable/library.
 
-The notebook rejects a runtime if any required file is absent, not ELF, not executable where appropriate, has a hash mismatch, targets a different compute capability, or was built from another llama.cpp commit. It copies accepted artifacts into a clean staging directory before use; stale files from a previous build are not merged.
+The notebook rejects a runtime if any required file is absent, not ELF, lacks a matching SHA-256, targets a different compute capability, or was built from another llama.cpp commit. It copies accepted artifacts into a clean staging directory, restores the server execute bit after copying from the read-only Dataset, and activates the copy transactionally; stale files from a previous build are not merged.
 
 ## Build behavior
 
