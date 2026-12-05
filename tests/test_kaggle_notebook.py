@@ -25,23 +25,22 @@ class KaggleNotebookTests(unittest.TestCase):
                 with self.subTest(cell=index):
                     ast.parse(source)
 
-    def test_drive_model_cache_hit_skips_reupload(self):
-        cell = self.data["cells"][5]
-        source = cell["source"]
-        if isinstance(source, list):
-            source = "".join(source)
-        self.assertIn("drive_model_cache_hit = False", source)
-        self.assertIn("drive_model_cache_hit = True", source)
-        self.assertIn("if DRIVE is not None and not drive_model_cache_hit:", source)
-        self.assertIn("Google Drive HIT; skipping model and metadata re-upload", source)
-        self.assertIn('source_info.get("source") != "kaggle-input"', source)
-        self.assertIn("skipping duplicate model upload to Google Drive", source)
+    def test_model_loading_never_uses_google_drive(self):
+        model = self.data["cells"][5]["source"]
+        model = "".join(model) if isinstance(model, list) else model
+        self.assertIn('ru.find_model_candidates("/kaggle/input", MODEL_FILE)', model)
+        self.assertIn("hf_hub_download(", model)
+        self.assertIn("Model storage: Kaggle Input / Hugging Face only", model)
+        self.assertNotIn("DRIVE", model)
+        self.assertNotIn("model_folder_id", model)
+        self.assertNotIn("upload_file", model)
+        self.assertNotIn("download_named", model)
 
-    def test_kaggle_input_is_preferred_over_drive_cache(self):
+    def test_kaggle_input_model_fast_path_precedes_hugging_face_metadata(self):
         model = self.data["cells"][5]["source"]
         model = "".join(model) if isinstance(model, list) else model
         self.assertLess(model.index('ru.find_model_candidates("/kaggle/input", MODEL_FILE)'),
-                        model.index("if LOCAL_MODEL is None and DRIVE is not None"))
+                        model.index('HfApi().model_info'))
         runtime = self.data["cells"][7]["source"]
         runtime = "".join(runtime) if isinstance(runtime, list) else runtime
         self.assertLess(runtime.index('Path("/kaggle/input").rglob("build-info.json")'),
