@@ -71,7 +71,7 @@ Example:
       -H "Authorization: Bearer $LLAMA_API_KEY" \
       -d '{"model":"gemma-4-E4B-it","messages":[{"role":"user","content":"Hello"}],"max_tokens":128}'
 
-Omit the Authorization header when LLAMA_API_KEY is unset. The API binds to loopback and is not remotely reachable by default. Do not expose it through a tunnel without authentication, TLS, rate limiting and an explicit threat review.
+Omit the Authorization header when LLAMA_API_KEY is unset. In Kaggle, create a Notebook Secret named LLAMA_API_KEY; the launcher reads it without printing the value. The API binds to loopback and is not remotely reachable by default. Do not expose it through a tunnel without authentication, TLS, rate limiting and an explicit threat review.
 
 ## CUDA build
 
