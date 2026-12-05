@@ -94,6 +94,22 @@ class KaggleNotebookTests(unittest.TestCase):
         self.assertNotIn("print(API_KEY)", tunnel)
         self.assertNotIn("print(str(API_KEY))", tunnel)
 
+
+    def test_openai_compatibility_checks_run_before_tunnel(self):
+        cells = self.data["cells"]
+        smoke_index = next(i for i, cell in enumerate(cells)
+                           if "openai_compat_check.py" in
+                           ("".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"]))
+        tunnel_index = next(i for i, cell in enumerate(cells)
+                            if "CLOUDFLARED = Path(" in
+                            ("".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"]))
+        smoke = "".join(cells[smoke_index]["source"])
+        self.assertLess(smoke_index, tunnel_index)
+        self.assertIn('"--base-url", BASE_URL', smoke)
+        self.assertIn('"--model", CFG["model_name"]', smoke)
+        self.assertIn('compat_env["OPENAI_COMPAT_API_KEY"] = str(API_KEY)', smoke)
+        self.assertIn("check=True", smoke)
+
     def test_cloudflare_tunnel_cell_follows_api_smoke_test(self):
         cells = self.data["cells"]
         smoke_index = next(i for i, cell in enumerate(cells)
