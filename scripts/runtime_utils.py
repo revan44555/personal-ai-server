@@ -153,11 +153,20 @@ def ensure_executables(directory: str | Path) -> list[str]:
     return changed
 
 
-def sha256_file(path: str | Path, chunk_size: int = 8 * 1024 * 1024) -> str:
+def sha256_file(path: str | Path, chunk_size: int = 8 * 1024 * 1024,
+                progress_label: str | None = None) -> str:
     digest = hashlib.sha256()
-    with open(path, "rb") as handle:
+    target = Path(path)
+    total = target.stat().st_size
+    done = 0
+    next_report = 512 * 1024 * 1024
+    with target.open("rb") as handle:
         for block in iter(lambda: handle.read(chunk_size), b""):
             digest.update(block)
+            done += len(block)
+            if progress_label and (done >= next_report or done == total):
+                print(f"{progress_label}: {done / total * 100:.1f}% ({done / 1024**3:.2f}/{total / 1024**3:.2f} GiB)", flush=True)
+                next_report = done + 512 * 1024 * 1024
     return digest.hexdigest()
 
 
@@ -174,7 +183,7 @@ def verify_model(path: str | Path, min_bytes: int,
     with model.open("rb") as handle:
         if handle.read(4) != b"GGUF":
             raise ValueError(f"invalid GGUF magic: {model}")
-    digest = sha256_file(model)
+    digest = sha256_file(model, progress_label="Model SHA-256")
     if expected_sha256:
         expected = expected_sha256.strip().lower()
         if not re.fullmatch(r"[0-9a-f]{64}", expected):
