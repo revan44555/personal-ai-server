@@ -209,22 +209,31 @@ def check_disk_space(path: str | Path, required_bytes: int) -> tuple[bool, int]:
 
 
 def stage_runtime(source: str | Path, destination: str | Path) -> Path:
-    """Copy a runtime into a clean sibling staging directory, then swap it into place."""
+    """Copy to a clean sibling staging directory and roll back if activation fails."""
     src, dst = Path(source), Path(destination)
+    if not src.is_dir():
+        raise NotADirectoryError(f"runtime source does not exist: {src}")
     dst.parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=dst.name + ".staging-", dir=dst.parent))
+    old = dst.with_name(dst.name + ".old")
+    moved_old = False
     try:
         shutil.copytree(src, stage, dirs_exist_ok=True)
-        old = dst.with_name(dst.name + ".old")
         if old.exists():
             shutil.rmtree(old)
         if dst.exists():
             dst.replace(old)
-        stage.replace(dst)
+            moved_old = True
+        try:
+            stage.replace(dst)
+        except Exception:
+            if moved_old and old.exists() and not dst.exists():
+                old.replace(dst)
+                moved_old = False
+            raise
         if old.exists():
             shutil.rmtree(old)
-    except Exception:
+        return dst
+    finally:
         if stage.exists():
             shutil.rmtree(stage, ignore_errors=True)
-        raise
-    return dst
