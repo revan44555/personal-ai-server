@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -10,13 +11,24 @@ import runtime_utils as ru  # noqa: E402
 COMMIT = "45b8962622cd60fd84454822e4ceb8744eb6a875"
 
 
+def make_elf(path):
+    path.write_bytes(b"\x7fELF" + b"\x00" * 128)
+    if path.name == "llama-server":
+        path.chmod(0o755)
+
+
 def make_backup(directory, arch="75", commit=COMMIT, with_info=True):
     d = Path(directory)
     d.mkdir(parents=True, exist_ok=True)
     for name in ru.REQUIRED_BIN_FILES:
-        (d / name).write_bytes(b"x")
+        make_elf(d / name)
     if with_info:
-        (d / ru.BUILD_INFO_NAME).write_text(json.dumps({"cuda_arch": arch, "llama_cpp_commit": commit}))
+        import hashlib
+        hashes = {n: hashlib.sha256((d / n).read_bytes()).hexdigest() for n in ru.REQUIRED_BIN_FILES}
+        (d / ru.BUILD_INFO_NAME).write_text(json.dumps({
+            "cuda_arch": arch, "cuda_architectures": [arch],
+            "llama_cpp_commit": commit, "sha256": hashes,
+        }))
     return d
 
 
@@ -24,6 +36,11 @@ class ArchTests(unittest.TestCase):
     def test_conversion(self):
         self.assertEqual(ru.arch_from_compute_cap("7.5"), "75")
         self.assertEqual(ru.arch_from_compute_cap("8.6"), "86")
+
+    def test_rejects_malformed_compute_cap(self):
+        for value in ("75", "7.50", "x.y", "", "8"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                ru.arch_from_compute_cap(value)
 
 
 class BackupStatusTests(unittest.TestCase):
@@ -45,34 +62,49 @@ class BackupStatusTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("libggml-cuda.so.1", reason)
 
-    def test_missing_marker_means_incomplete(self):
+    def test_non_elf_file_rejected(self):
+        d = make_backup(self.root / "b")
+        (d / "libggml-cuda.so.1").write_bytes(b"not an ELF")
+        ok, reason = ru.bin_backup_status(d, "75", COMMIT)
+        self.assertFalse(ok)
+        self.assertIn("ELF", reason)
+
+    def test_missing_marker_rejected(self):
         d = make_backup(self.root / "b", with_info=False)
         ok, reason = ru.bin_backup_status(d, "75", COMMIT)
         self.assertFalse(ok)
         self.assertIn("build-info.json", reason)
 
-    def test_wrong_gpu_architecture_rejected(self):
+    def test_wrong_arch_and_commit_rejected(self):
         d = make_backup(self.root / "b", arch="75")
-        ok, reason = ru.bin_backup_status(d, "80", COMMIT)
-        self.assertFalse(ok)
-        self.assertIn("sm_80", reason)
+        self.assertFalse(ru.bin_backup_status(d, "80", COMMIT)[0])
+        self.assertFalse(ru.bin_backup_status(d, "75", "0" * 40)[0])
 
-    def test_wrong_commit_rejected(self):
-        d = make_backup(self.root / "b", commit="0" * 40)
-        ok, _ = ru.bin_backup_status(d, "75", COMMIT)
+    def test_manifest_hash_mismatch_rejected(self):
+        d = make_backup(self.root / "b")
+        (d / "llama-server").write_bytes(b"\x7fELF" + b"changed")
+        ok, reason = ru.bin_backup_status(d, "75", COMMIT)
         self.assertFalse(ok)
+        self.assertIn("hash mismatch", reason)
+
+    def test_multi_arch_manifest(self):
+        d = make_backup(self.root / "b")
+        info = json.loads((d / "build-info.json").read_text())
+        info["cuda_architectures"] = ["75", "86"]
+        (d / "build-info.json").write_text(json.dumps(info))
+        self.assertTrue(ru.bin_backup_status(d, "86", COMMIT)[0])
 
     def test_valid_backup_accepted(self):
         d = make_backup(self.root / "b")
-        ok, _ = ru.bin_backup_status(d, "75", COMMIT)
-        self.assertTrue(ok)
+        self.assertTrue(ru.bin_backup_status(d, "75", COMMIT)[0])
 
 
-class VerifyModelTests(unittest.TestCase):
+class ModelTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.model = Path(self.tmp.name) / "m.gguf"
-        self.model.write_bytes(b"A" * 100)
+        self.root = Path(self.tmp.name)
+        self.model = self.root / "m.gguf"
+        self.model.write_bytes(b"GGUF" + b"A" * 100)
         self.digest = ru.sha256_file(self.model)
 
     def tearDown(self):
@@ -82,73 +114,47 @@ class VerifyModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ru.verify_model(self.model, min_bytes=1000)
 
+    def test_invalid_magic_rejected(self):
+        self.model.write_bytes(b"NOPE" + b"A" * 100)
+        with self.assertRaisesRegex(ValueError, "GGUF"):
+            ru.verify_model(self.model, 10, self.digest)
+
     def test_pinned_hash_accepted_and_rejected(self):
-        digest, note = ru.verify_model(self.model, 10, self.digest)
+        digest, _ = ru.verify_model(self.model, 10, self.digest)
         self.assertEqual(digest, self.digest)
-        self.assertIn("expected_sha256", note)
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "sha256 mismatch"):
             ru.verify_model(self.model, 10, "0" * 64)
 
-    def test_first_use_records_and_later_mismatch_is_rejected(self):
-        ru.verify_model(self.model, 10, None)
-        sidecar = self.model.with_name("m.gguf.sha256")
-        self.assertTrue(sidecar.is_file())
-        ru.verify_model(self.model, 10, None)  # same file: accepted
-        self.model.write_bytes(b"B" * 100)  # changed file: rejected
+    def test_manifest_can_be_outside_read_only_model_dir(self):
+        manifest = self.root / "writable" / "model.sha256"
+        ru.verify_model(self.model, 10, manifest_path=manifest)
+        self.assertTrue(manifest.is_file())
+        ru.verify_model(self.model, 10, manifest_path=manifest)
+
+    def test_first_use_mismatch_rejected(self):
+        manifest = self.root / "manifest.sha256"
+        ru.verify_model(self.model, 10, manifest_path=manifest)
+        self.model.write_bytes(b"GGUF" + b"B" * 100)
         with self.assertRaises(ValueError):
-            ru.verify_model(self.model, 10, None)
+            ru.verify_model(self.model, 10, manifest_path=manifest)
 
 
-class FindBackupTests(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def test_legacy_flat_bin_used_on_t4(self):
-        make_backup(self.root / "bin", with_info=False)
-        found, reason = ru.find_runtime_backup(self.root, "75", COMMIT)
-        self.assertEqual(found, self.root / "bin")
-        self.assertIn("existing bin/", reason)
-
-    def test_legacy_flat_bin_not_used_on_other_gpu(self):
-        make_backup(self.root / "bin", with_info=False)
-        found, _ = ru.find_runtime_backup(self.root, "80", COMMIT)
-        self.assertIsNone(found)
-
-    def test_legacy_incomplete_not_used(self):
-        d = make_backup(self.root / "bin", with_info=False)
-        (d / "libmtmd.so.1").unlink()
-        found, _ = ru.find_runtime_backup(self.root, "75", COMMIT)
-        self.assertIsNone(found)
-
-    def test_valid_sm_directory_preferred(self):
-        make_backup(self.root / "bin", with_info=False)
-        make_backup(self.root / "bin" / "sm75")
-        found, _ = ru.find_runtime_backup(self.root, "75", COMMIT)
-        self.assertEqual(found, self.root / "bin" / "sm75")
-
-    def test_nothing_usable(self):
-        found, reason = ru.find_runtime_backup(self.root, "75", COMMIT)
-        self.assertIsNone(found)
-        self.assertIn("no usable backup", reason)
-
-
-class ExecutableTests(unittest.TestCase):
-    def test_binaries_get_execute_bit_and_libraries_do_not(self):
-        import os
+class DiscoveryTests(unittest.TestCase):
+    def test_model_candidates_are_stable(self):
         with tempfile.TemporaryDirectory() as tmp:
-            d = Path(tmp)
-            (d / "llama-server").write_bytes(b"x")
-            (d / "libggml.so.1").write_bytes(b"x")
-            os.chmod(d / "llama-server", 0o644)
-            os.chmod(d / "libggml.so.1", 0o644)
-            changed = ru.ensure_executables(d)
-            self.assertEqual(changed, ["llama-server"])
-            self.assertTrue(os.stat(d / "llama-server").st_mode & 0o111)
-            self.assertFalse(os.stat(d / "libggml.so.1").st_mode & 0o111)
+            root = Path(tmp)
+            (root / "z").mkdir()
+            (root / "a").mkdir()
+            (root / "z" / "m.gguf").touch()
+            (root / "a" / "m.gguf").touch()
+            found = ru.find_model_candidates(root, "m.gguf")
+            self.assertEqual(found, sorted(found, key=lambda p: (len(p.parts), str(p).lower())))
+
+    def test_disk_space_result(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ok, free = ru.check_disk_space(tmp, 1)
+            self.assertTrue(ok)
+            self.assertGreater(free, 0)
 
 
 class ConfigTests(unittest.TestCase):
@@ -156,6 +162,18 @@ class ConfigTests(unittest.TestCase):
         cfg = ru.load_config(Path(__file__).resolve().parents[1] / "config" / "model-config.json")
         self.assertEqual(cfg["llama_cpp_commit"], COMMIT)
         self.assertEqual(cfg["model_file"], "gemma-4-E4B-it-Q4_K_M.gguf")
+
+    def test_rejects_invalid_commit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = {
+                "model_name": "m", "hf_repo_id": "a/b", "hf_revision": "main",
+                "model_file": "m.gguf", "min_model_bytes": 1, "context_length": 4096,
+                "port": 8000, "llama_cpp_commit": "main", "repo_ref": "main", "drive_root": "x",
+            }
+            p = Path(tmp) / "config.json"
+            p.write_text(json.dumps(cfg))
+            with self.assertRaises(ValueError):
+                ru.load_config(p)
 
 
 if __name__ == "__main__":
