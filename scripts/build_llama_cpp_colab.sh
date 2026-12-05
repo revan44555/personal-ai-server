@@ -1,99 +1,72 @@
 #!/usr/bin/env bash
-# Reproducible CUDA build of llama.cpp's llama-server for a Colab GPU.
-#
-# Environment inputs:
-#   LLAMA_CPP_REF   full 40-character commit SHA to build (required)
-#   ROOT            working root (default /content)
-#   CUDA_ARCH       CUDA architecture without a dot, e.g. 75 (default: detected from nvidia-smi)
-#   PERSIST_BIN_DIR if set, the finished bin/ directory is copied there together with build-info.json
+# Reproducible CUDA build for Colab/Kaggle. Set LLAMA_CPP_REF to a full commit SHA.
 set -euo pipefail
-
 ROOT="${ROOT:-/content}"
 SRC="$ROOT/llama.cpp"
 BUILD="$SRC/build"
 PERSIST_BIN_DIR="${PERSIST_BIN_DIR:-}"
 LLAMA_CPP_REPO="${LLAMA_CPP_REPO:-https://github.com/ggml-org/llama.cpp.git}"
-LLAMA_CPP_REF="${LLAMA_CPP_REF:?LLAMA_CPP_REF must be set to a full llama.cpp commit SHA}"
+LLAMA_CPP_REF="${LLAMA_CPP_REF:?LLAMA_CPP_REF must be a full commit SHA}"
+[[ "$LLAMA_CPP_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid LLAMA_CPP_REF: $LLAMA_CPP_REF" >&2; exit 1; }
+for tool in nvidia-smi nvcc cmake git; do command -v "$tool" >/dev/null || { echo "$tool not found" >&2; exit 1; }; done
 
-if [[ ! "$LLAMA_CPP_REF" =~ ^[0-9a-f]{40}$ ]]; then
-  echo "LLAMA_CPP_REF must be a full 40-character commit SHA, got: $LLAMA_CPP_REF" >&2
-  exit 1
-fi
-
-for tool in nvidia-smi nvcc cmake git; do
-  command -v "$tool" >/dev/null 2>&1 || { echo "$tool not found." >&2; exit 1; }
+GPU_ARCHS="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | tr -d '. ' | sort -u | paste -sd ';' -)"
+[[ -n "$GPU_ARCHS" ]] || { echo "No NVIDIA GPU detected" >&2; exit 1; }
+CUDA_ARCHS="${CUDA_ARCHS:-${CUDA_ARCH:-$GPU_ARCHS}}"
+IFS=';' read -r -a requested <<< "$CUDA_ARCHS"
+for arch in "${requested[@]}"; do
+  [[ "$arch" =~ ^[0-9]{2,3}$ ]] || { echo "Invalid CUDA architecture: $arch" >&2; exit 1; }
+  case ";$GPU_ARCHS;" in *";$arch;"*) ;; *) echo "Requested sm_$arch is not present; detected: $GPU_ARCHS" >&2; exit 1;; esac
 done
-nvidia-smi
-nvcc --version
-
-GPU_CC="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -n1 | tr -d '. ')"
-CUDA_ARCH="${CUDA_ARCH:-$GPU_CC}"
-if [ "$CUDA_ARCH" != "$GPU_CC" ]; then
-  echo "CUDA_ARCH=$CUDA_ARCH does not match this GPU (compute capability $GPU_CC). Build on the target GPU." >&2
-  exit 1
-fi
 CUDA_VERSION="$(nvcc --version | sed -n 's/.*release \([0-9.]*\).*/\1/p')"
-
-# CMake's FindCUDAToolkit may miss Linux CUDA driver stubs in lib/stubs.
-# llama.cpp links CUDA::cuda_driver unless GGML_CUDA_NO_VMM is enabled.
 NVCC_PATH="$(readlink -f "$(command -v nvcc)")"
 CUDA_ROOT="$(dirname "$(dirname "$NVCC_PATH")")"
 CUDA_DRIVER_STUB="$(find "$CUDA_ROOT" -name libcuda.so -path '*/stubs/*' -print -quit 2>/dev/null || true)"
-if [ -z "$CUDA_DRIVER_STUB" ] || [ ! -r "$CUDA_DRIVER_STUB" ]; then
-  echo "CUDA driver link stub (libcuda.so) was not found under $CUDA_ROOT." >&2
-  echo "Expected a Toolkit path such as targets/x86_64-linux/lib/stubs/libcuda.so." >&2
-  echo "Refusing to disable CUDA VMM or link against an unverified driver library." >&2
+[[ -n "$CUDA_DRIVER_STUB" && -r "$CUDA_DRIVER_STUB" ]] || {
+  echo "CUDA Toolkit driver stub libcuda.so not found under $CUDA_ROOT" >&2
   exit 1
+}
+if [[ ! -d "$SRC/.git" ]]; then
+  [[ ! -e "$SRC" || -z "$(find "$SRC" -mindepth 1 -maxdepth 1 -print -quit)" ]] || {
+    echo "Source path exists but is not a Git checkout: $SRC" >&2; exit 1;
+  }
+  mkdir -p "$SRC"; git -C "$SRC" init -q; git -C "$SRC" remote add origin "$LLAMA_CPP_REPO"
 fi
-echo "Using CUDA driver link stub: $CUDA_DRIVER_STUB"
-
-if [ ! -d "$SRC/.git" ]; then
-  if [ -e "$SRC" ] && [ -n "$(find "$SRC" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
-    echo "Source path exists but is not a Git checkout: $SRC" >&2
-    echo "Move or remove that directory before running the build." >&2
-    exit 1
-  fi
-  mkdir -p "$SRC"
-  git -C "$SRC" init -q
-  git -C "$SRC" remote add origin "$LLAMA_CPP_REPO"
-fi
-
 git -C "$SRC" fetch --depth 1 origin "$LLAMA_CPP_REF"
 git -C "$SRC" checkout --detach FETCH_HEAD
 ACTUAL_COMMIT="$(git -C "$SRC" rev-parse HEAD)"
-if [ "$ACTUAL_COMMIT" != "$LLAMA_CPP_REF" ]; then
-  echo "Checked out $ACTUAL_COMMIT instead of $LLAMA_CPP_REF" >&2
-  exit 1
-fi
-echo "Building llama.cpp $ACTUAL_COMMIT for sm_$CUDA_ARCH (CUDA $CUDA_VERSION)"
-
+[[ "$ACTUAL_COMMIT" == "$LLAMA_CPP_REF" ]] || { echo "Commit mismatch" >&2; exit 1; }
+# Never reuse a CMake cache built for another toolkit, GPU architecture or source revision.
+rm -rf "$BUILD"
 cmake -S "$SRC" -B "$BUILD" \
-  -DGGML_CUDA=ON \
-  -DCMAKE_CUDA_ARCHITECTURES="$CUDA_ARCH" \
+  -DGGML_CUDA=ON -DGGML_NATIVE=OFF \
+  -DCMAKE_CUDA_ARCHITECTURES="$CUDA_ARCHS" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCUDA_cuda_driver_LIBRARY="$CUDA_DRIVER_STUB" \
   -DLLAMA_BUILD_SERVER=ON
-
-cmake --build "$BUILD" --config Release --target llama-server -j2
-
-test -x "$BUILD/bin/llama-server"
-"$BUILD/bin/llama-server" --version
-
-if [ -n "$PERSIST_BIN_DIR" ]; then
+JOBS="${BUILD_JOBS:-2}"
+cmake --build "$BUILD" --config Release --target llama-server -j"$JOBS"
+SERVER="$BUILD/bin/llama-server"
+test -x "$SERVER"
+"$SERVER" --version
+if command -v ldd >/dev/null; then
+  LDD_OUT="$(ldd "$SERVER" 2>&1 || true)"
+  if grep -q "not found" <<< "$LDD_OUT"; then echo "$LDD_OUT" >&2; exit 1; fi
+fi
+if [[ -n "$PERSIST_BIN_DIR" ]]; then
+  mkdir -p "$(dirname "$PERSIST_BIN_DIR")"
+  rm -rf "$PERSIST_BIN_DIR"
   mkdir -p "$PERSIST_BIN_DIR"
-  # Remove the marker first so an interrupted copy can never look complete.
-  rm -f "$PERSIST_BIN_DIR/build-info.json"
   cp -a "$BUILD/bin/." "$PERSIST_BIN_DIR/"
   test -x "$PERSIST_BIN_DIR/llama-server"
-  cat > "$PERSIST_BIN_DIR/build-info.json" << JSON
-{
-  "llama_cpp_commit": "$ACTUAL_COMMIT",
-  "cuda_arch": "$CUDA_ARCH",
-  "gpu_compute_cap": "$GPU_CC",
-  "cuda_version": "$CUDA_VERSION",
-  "built_at_utc": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-}
-JSON
-  echo "Persisted runtime to $PERSIST_BIN_DIR"
-  du -sh "$PERSIST_BIN_DIR"
+  python - "$PERSIST_BIN_DIR" "$ACTUAL_COMMIT" "$CUDA_ARCHS" "$CUDA_VERSION" <<'PY'
+import hashlib, json, pathlib, sys, datetime
+root=pathlib.Path(sys.argv[1]); commit=sys.argv[2]; archs=sys.argv[3].split(";"); cuda=sys.argv[4]
+required=["llama-server","libllama-server-impl.so","libllama-common.so.1","libmtmd.so.1","libllama.so.1","libggml.so.1","libggml-base.so.1","libggml-cpu.so.1","libggml-cuda.so.1"]
+hashes={n:hashlib.sha256((root/n).read_bytes()).hexdigest() for n in required}
+info={"llama_cpp_commit":commit,"cuda_arch":archs[0],"cuda_architectures":archs,"cuda_version":cuda,
+      "built_at_utc":datetime.datetime.now(datetime.timezone.utc).isoformat(),"sha256":hashes}
+tmp=root/"build-info.json.tmp"; tmp.write_text(json.dumps(info,indent=2)+"\n"); tmp.replace(root/"build-info.json")
+PY
+  echo "Persisted validated runtime to $PERSIST_BIN_DIR"
 fi
