@@ -109,6 +109,69 @@ class DriveRangeDownloadTests(unittest.TestCase):
                     )
             self.assertFalse(part.exists())
 
+    def test_parallel_download_assembles_ranges_in_order_and_promotes_only_verified_file(self):
+        payload = b"0123456789"
+        self.client.list_named = lambda name, parent: [{
+            "id": "file-id", "size": len(payload), "md5Checksum": hashlib.md5(payload).hexdigest()
+        }]
+        self.client._probe_range = lambda file_id, total: '"stable-etag"'
+
+        def fake_range(file_id, start, end, total, etag, part_path, progress):
+            part_path.write_bytes(payload[start:end + 1])
+            progress(end - start + 1)
+
+        self.client._download_range = fake_range
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "runtime.tar"
+            self.assertTrue(self.client.download_named(
+                "runtime.tar", "folder-id", destination, workers=2, chunk_size=4
+            ))
+            self.assertEqual(destination.read_bytes(), payload)
+            self.assertFalse(destination.with_suffix(".tar.partial").exists())
+
+    def test_probe_range_unsupported_falls_back_to_sequential(self):
+        payload = b"sequential-runtime"
+        self.client.list_named = lambda name, parent: [{
+            "id": "file-id", "size": len(payload), "md5Checksum": hashlib.md5(payload).hexdigest()
+        }]
+        self.client._probe_range = lambda file_id, total: (_ for _ in ()).throw(
+            _RangeUnsupported("Range not supported")
+        )
+
+        def sequential(file_id, destination, total, expected_md5, name):
+            destination.write_bytes(payload)
+
+        self.client._download_sequential = sequential
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "runtime.tar"
+            self.assertTrue(self.client.download_named(
+                "runtime.tar", "folder-id", destination, workers=2, chunk_size=4
+            ))
+            self.assertEqual(destination.read_bytes(), payload)
+
+    def test_parallel_failure_discards_parts_and_falls_back_to_sequential(self):
+        payload = b"sequential-recovery"
+        self.client.list_named = lambda name, parent: [{
+            "id": "file-id", "size": len(payload), "md5Checksum": hashlib.md5(payload).hexdigest()
+        }]
+        self.client._probe_range = lambda file_id, total: None
+
+        def fail_range(*args, **kwargs):
+            raise DriveCacheError("simulated range failure")
+
+        def sequential(file_id, destination, total, expected_md5, name):
+            destination.write_bytes(payload)
+
+        self.client._download_range = fail_range
+        self.client._download_sequential = sequential
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "runtime.tar"
+            self.assertTrue(self.client.download_named(
+                "runtime.tar", "folder-id", destination, workers=2, chunk_size=4
+            ))
+            self.assertEqual(destination.read_bytes(), payload)
+            self.assertFalse(destination.with_name(destination.name + ".parts").exists())
+
     def test_final_file_size_and_drive_md5_are_verified(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "archive.tar"
