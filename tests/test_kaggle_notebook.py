@@ -56,6 +56,17 @@ class KaggleNotebookTests(unittest.TestCase):
         self.assertIn("sys.stdout.write(", runtime)
         self.assertIn("MiB/s", runtime)
 
+    def test_cuda_build_progress_uses_single_live_display(self):
+        cell = self.data["cells"][7]
+        source = cell["source"]
+        source = "".join(source) if isinstance(source, list) else source
+        self.assertIn("display(render_build_progress(), display_id=True)", source)
+        self.assertIn("progress_view.update(render_build_progress())", source)
+        self.assertIn("cuda-stripes", source)
+        self.assertIn("build_log.read_text(errors=\"ignore\")[-20000:]", source)
+        self.assertNotIn("print(fresh", source)
+        self.assertNotIn("son build logları yuxarıda", source)
+
     def test_kaggle_safety_and_reproducibility_guards(self):
         source = "\n".join(
             "".join(c["source"]) if isinstance(c["source"], list) else c["source"]
