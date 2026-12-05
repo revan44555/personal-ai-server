@@ -49,3 +49,10 @@ The service TTL is 55 minutes and starts only after /health succeeds. Startup us
 ## Validation boundary
 
 Unit tests run without a GPU and verify logic and notebook syntax. A successful GitHub commit does not prove that a Kaggle GPU image has the expected CUDA compiler, driver stub, shared libraries, available disk/VRAM or compatible hardware. The final integration check must run on the target Kaggle accelerator.
+
+
+## Google Drive persistent cache
+
+The current Kaggle launcher optionally uses Google Drive API v3 when the three OAuth values are configured as Kaggle Secrets. It stores the verified GGUF model plus source/SHA-256 metadata and a tar archive of the validated CUDA runtime. A later session restores only caches matching the current Hugging Face revision, llama.cpp commit, CUDA Toolkit version, GPU compute capabilities, and runtime file hashes. If Drive is not configured or a cache is missing/incompatible, the existing Kaggle Input / Hugging Face / local-build path remains the fallback.
+
+See [google-drive-cache-setup.md](google-drive-cache-setup.md) for OAuth and Kaggle Secrets setup. The NVIDIA host driver library is never cached. Google Drive upload uses resumable chunks and prints progress.
