@@ -90,7 +90,7 @@ def _is_elf(path: Path) -> bool:
 
 
 def bin_backup_status(bin_dir: str | Path, expected_arch: str,
-                      expected_commit: str) -> tuple[bool, str]:
+                      expected_commit: str, require_hashes: bool = False) -> tuple[bool, str]:
     """Validate runtime manifest, required files and ELF headers before accepting a cache."""
     directory = Path(bin_dir)
     if not directory.is_dir():
@@ -101,9 +101,6 @@ def bin_backup_status(bin_dir: str | Path, expected_arch: str,
     invalid = [name for name in REQUIRED_BIN_FILES if not _is_elf(directory / name)]
     if invalid:
         return False, f"not valid ELF binaries/libraries: {invalid}"
-    server = directory / "llama-server"
-    if not os.access(server, os.X_OK):
-        return False, "llama-server is not executable"
     info_path = directory / BUILD_INFO_NAME
     if not info_path.is_file():
         return False, f"{BUILD_INFO_NAME} missing"
@@ -121,6 +118,8 @@ def bin_backup_status(bin_dir: str | Path, expected_arch: str,
     if info.get("llama_cpp_commit") != expected_commit:
         return False, f"runtime commit {info.get('llama_cpp_commit')} != expected {expected_commit}"
     hashes = info.get("sha256", {})
+    if require_hashes and not hashes:
+        return False, "runtime SHA-256 manifest is required but missing"
     if hashes:
         for name in REQUIRED_BIN_FILES:
             expected = hashes.get(name)
