@@ -4,7 +4,7 @@
   "hf_revision": "main",
   "model_file": "gemma-4-E4B-it-Q4_K_M.gguf",
   "expected_sha256": "",
-  "min_model_bytes": 4000000000,
+  "min_model_bytes": 4500000000,
   "quantization": "Q4_K_M",
   "context_length": 4096,
   "port": 8000,
