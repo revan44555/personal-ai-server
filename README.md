@@ -40,7 +40,7 @@ Runtime artifacts are accepted only when the manifest matches the exact llama.cp
 
 ### Google Drive runtime restore
 
-For runtime archives, the Kaggle launcher probes Google Drive byte-range support before starting parallel transfer. When supported, it downloads 8 MiB ranges with at most four concurrent connections. Every response must be HTTP 206 with the exact requested `Content-Range` and byte count; the assembled archive is checked against Drive's MD5 metadata before it can be extracted. If Drive ignores Range requests, the launcher automatically uses the sequential downloader. Transient range failures are retried with bounded backoff. Failed or incomplete downloads remain temporary and are never promoted as a usable cache. The extracted runtime still passes the existing llama.cpp/CUDA compatibility, ELF and per-file SHA-256 checks.
+For runtime archives, the Kaggle launcher probes Google Drive byte-range support before starting parallel transfer. When supported, it downloads 8 MiB ranges with at most four concurrent connections. Every response must be HTTP 206 with the exact requested `Content-Range` and byte count; the assembled archive is checked against Drive's MD5 metadata before it can be extracted. If Drive ignores Range requests, the launcher automatically uses the sequential downloader. Transient range failures are retried with bounded backoff; if the parallel transfer still fails, all partial ranges are discarded and the complete archive is retried sequentially. Failed or incomplete downloads remain temporary and are never promoted as a usable cache. The extracted runtime still passes the existing llama.cpp/CUDA compatibility, ELF and per-file SHA-256 checks.
 
 ## Configuration
 
