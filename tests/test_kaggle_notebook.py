@@ -78,7 +78,7 @@ class KaggleNotebookTests(unittest.TestCase):
         self.assertIn('candidate_url + "/v1/models"', tunnel)
         self.assertIn('headers=auth_headers', tunnel)
         self.assertIn("def stop_tunnel():", tunnel)
-        self.assertIn("_original_stop_server = stop_server", tunnel)
+        self.assertIn("_BASE_STOP_SERVER = stop_server", tunnel)
         self.assertNotIn("print(API_KEY)", tunnel)
         self.assertNotIn("print(str(API_KEY))", tunnel)
 
