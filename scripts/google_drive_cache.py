@@ -187,10 +187,22 @@ class DriveCache:
                     raise DriveCacheError(f"Could not resume Drive upload ({status.status_code}).")
                 if response.status_code == 308:
                     received = response.headers.get("Range", "")
-                    offset = int(received.rsplit("-", 1)[1]) + 1 if received else end + 1
+                    offset = int(received.rsplit("-", 1)[1]) + 1 if received else 0
                 elif response.status_code in (200, 201):
                     print(f"Drive upload {name}: 100%", flush=True)
                     return response.json()
+                elif response.status_code >= 500:
+                    status = self.session.put(
+                        session_url, headers={"Content-Range": f"bytes */{total}"},
+                        timeout=60,
+                    )
+                    if status.status_code == 308:
+                        received = status.headers.get("Range", "")
+                        offset = int(received.rsplit("-", 1)[1]) + 1 if received else 0
+                    elif status.status_code in (200, 201):
+                        return status.json()
+                    else:
+                        raise DriveCacheError(f"Could not resume Drive upload after HTTP {response.status_code} ({status.status_code}).")
                 else:
                     raise DriveCacheError(f"Drive upload failed ({response.status_code}): {response.text[:1000]}")
                 print(f"Drive upload {name}: {offset / total * 100:.1f}% ({offset / 1024**3:.2f}/{total / 1024**3:.2f} GiB)", flush=True)
