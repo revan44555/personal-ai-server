@@ -34,6 +34,19 @@ if [ "$CUDA_ARCH" != "$GPU_CC" ]; then
 fi
 CUDA_VERSION="$(nvcc --version | sed -n 's/.*release \([0-9.]*\).*/\1/p')"
 
+# CMake's FindCUDAToolkit may miss Linux CUDA driver stubs in lib/stubs.
+# llama.cpp links CUDA::cuda_driver unless GGML_CUDA_NO_VMM is enabled.
+NVCC_PATH="$(readlink -f "$(command -v nvcc)")"
+CUDA_ROOT="$(dirname "$(dirname "$NVCC_PATH")")"
+CUDA_DRIVER_STUB="$(find "$CUDA_ROOT" -name libcuda.so -path '*/stubs/*' -print -quit 2>/dev/null || true)"
+if [ -z "$CUDA_DRIVER_STUB" ] || [ ! -r "$CUDA_DRIVER_STUB" ]; then
+  echo "CUDA driver link stub (libcuda.so) was not found under $CUDA_ROOT." >&2
+  echo "Expected a Toolkit path such as targets/x86_64-linux/lib/stubs/libcuda.so." >&2
+  echo "Refusing to disable CUDA VMM or link against an unverified driver library." >&2
+  exit 1
+fi
+echo "Using CUDA driver link stub: $CUDA_DRIVER_STUB"
+
 if [ ! -d "$SRC/.git" ]; then
   if [ -e "$SRC" ] && [ -n "$(find "$SRC" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
     echo "Source path exists but is not a Git checkout: $SRC" >&2
@@ -58,6 +71,7 @@ cmake -S "$SRC" -B "$BUILD" \
   -DGGML_CUDA=ON \
   -DCMAKE_CUDA_ARCHITECTURES="$CUDA_ARCH" \
   -DCMAKE_BUILD_TYPE=Release \
+  -DCUDA_cuda_driver_LIBRARY="$CUDA_DRIVER_STUB" \
   -DLLAMA_BUILD_SERVER=ON
 
 cmake --build "$BUILD" --config Release --target llama-server -j2
