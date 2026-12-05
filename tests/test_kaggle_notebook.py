@@ -113,7 +113,7 @@ class KaggleNotebookTests(unittest.TestCase):
     def test_cloudflare_tunnel_cell_follows_api_smoke_test(self):
         cells = self.data["cells"]
         smoke_index = next(i for i, cell in enumerate(cells)
-                           if "API smoke test: BAŞLADI" in
+                           if "OpenAI-compatible API checks: BAŞLADI" in
                            ("".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"]))
         tunnel_index = next(i for i, cell in enumerate(cells)
                             if "CLOUDFLARED = Path(" in
