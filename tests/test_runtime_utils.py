@@ -171,6 +171,30 @@ class DiscoveryTests(unittest.TestCase):
             self.assertGreater(free, 0)
 
 
+
+class RuntimeStagingTests(unittest.TestCase):
+    def test_stage_runtime_replaces_stale_destination_cleanly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = make_backup(root / "source")
+            destination = root / "active"
+            destination.mkdir()
+            (destination / "stale.so").write_text("stale")
+            ru.stage_runtime(source, destination)
+            self.assertTrue((destination / "build-info.json").is_file())
+            self.assertFalse((destination / "stale.so").exists())
+            self.assertFalse(destination.with_name("active.old").exists())
+
+    def test_ensure_executables_restores_server_permission(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_elf(root / "llama-server")
+            os.chmod(root / "llama-server", 0o444)
+            changed = ru.ensure_executables(root)
+            self.assertEqual(changed, ["llama-server"])
+            self.assertTrue(os.access(root / "llama-server", os.X_OK))
+
+
 class ConfigTests(unittest.TestCase):
     def test_repository_config_loads(self):
         cfg = ru.load_config(Path(__file__).resolve().parents[1] / "config" / "model-config.json")
