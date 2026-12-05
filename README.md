@@ -31,7 +31,7 @@ The first run can take longer because it downloads the model and compiles llama.
 
 ### Kaggle artifact layout
 
-Save these output directories as a Kaggle Dataset:
+Save these output directories as a Kaggle Dataset. If you chose the model from an existing Kaggle Input Dataset, keep that original model Dataset attached on later runs; model-cache then stores the writable hash manifest and source metadata rather than a duplicate of the 5 GB model:
 
 - /kaggle/working/model-cache/ — model cache, SHA-256 manifest and resolved source revision metadata.
 - /kaggle/working/llama-runtime/ — llama-server, shared libraries and build-info.json.
