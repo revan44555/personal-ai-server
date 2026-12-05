@@ -66,6 +66,36 @@ class KaggleNotebookTests(unittest.TestCase):
         self.assertNotIn("print(fresh", source)
         self.assertNotIn("son build logları yuxarıda", source)
 
+    def test_cloudflare_tunnel_requires_api_key_and_checks_public_api(self):
+        sources = [
+            "".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"]
+            for cell in self.data["cells"] if cell["cell_type"] == "code"
+        ]
+        tunnel = next(source for source in sources if "CLOUDFLARED = Path(" in source)
+        self.assertIn('if not API_KEY or not str(API_KEY).strip():', tunnel)
+        self.assertIn('"--url", BASE_URL', tunnel)
+        self.assertIn('"--protocol", "http2"', tunnel)
+        self.assertIn('candidate_url + "/v1/models"', tunnel)
+        self.assertIn('headers=auth_headers', tunnel)
+        self.assertIn("def stop_tunnel():", tunnel)
+        self.assertIn("_original_stop_server = stop_server", tunnel)
+        self.assertNotIn("print(API_KEY)", tunnel)
+        self.assertNotIn("print(str(API_KEY))", tunnel)
+
+    def test_cloudflare_tunnel_cell_follows_api_smoke_test(self):
+        cells = self.data["cells"]
+        smoke_index = next(i for i, cell in enumerate(cells)
+                           if "API smoke test: BAŞLADI" in
+                           ("".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"]))
+        tunnel_index = next(i for i, cell in enumerate(cells)
+                            if "CLOUDFLARED = Path(" in
+                            ("".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"]))
+        shutdown_index = next(i for i, cell in enumerate(cells)
+                              if "## 7. Dayandırma və saxlanma" in
+                              ("".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"]))
+        self.assertLess(smoke_index, tunnel_index)
+        self.assertLess(tunnel_index, shutdown_index)
+
     def test_kaggle_safety_and_reproducibility_guards(self):
         source = "\n".join(
             "".join(c["source"]) if isinstance(c["source"], list) else c["source"]
