@@ -25,6 +25,18 @@ class KaggleNotebookTests(unittest.TestCase):
                 with self.subTest(cell=index):
                     ast.parse(source)
 
+    def test_drive_model_cache_hit_skips_reupload(self):
+        cell = self.data["cells"][5]
+        source = cell["source"]
+        if isinstance(source, list):
+            source = "".join(source)
+        self.assertIn("drive_model_cache_hit = False", source)
+        self.assertIn("drive_model_cache_hit = True", source)
+        self.assertIn("if DRIVE is not None and not drive_model_cache_hit:", source)
+        self.assertIn("Google Drive HIT; skipping model and metadata re-upload", source)
+        self.assertIn('source_info.get("source") != "kaggle-input"', source)
+        self.assertIn("skipping duplicate model upload to Google Drive", source)
+
     def test_kaggle_safety_and_reproducibility_guards(self):
         source = "\n".join(
             "".join(c["source"]) if isinstance(c["source"], list) else c["source"]
