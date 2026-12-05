@@ -1,9 +1,13 @@
 """Small Google Drive cache client for Kaggle, using OAuth refresh tokens and resumable uploads."""
 from __future__ import annotations
 
+import concurrent.futures
+import hashlib
 import json
 import os
+import re
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Callable
@@ -13,6 +17,11 @@ import requests
 
 class DriveCacheError(RuntimeError):
     pass
+
+
+class _RangeUnsupported(DriveCacheError):
+    """Internal signal: server ignored byte ranges; use the sequential path."""
+
 
 
 
@@ -129,37 +138,301 @@ class DriveCache:
             raise DriveCacheError(f"Drive folder creation failed ({response.status_code}): {response.text[:1000]}")
         return response.json()["id"]
 
-    def download_named(self, name: str, parent_id: str, destination: str | Path) -> bool:
+    @staticmethod
+    def _range_segments(total: int, chunk_size: int) -> list[tuple[int, int]]:
+        """Return inclusive, non-overlapping byte ranges covering [0, total)."""
+        if total < 0 or chunk_size <= 0:
+            raise ValueError("total must be non-negative and chunk_size positive")
+        return [(start, min(start + chunk_size, total) - 1)
+                for start in range(0, total, chunk_size)]
+
+    @staticmethod
+    def _parse_content_range(value: str) -> tuple[int, int, int]:
+        match = re.fullmatch(r"bytes\s+(\d+)-(\d+)/(\d+)", value.strip(), re.IGNORECASE)
+        if not match:
+            raise DriveCacheError(f"Invalid Content-Range header: {value!r}")
+        start, end, total = map(int, match.groups())
+        if start > end or end >= total:
+            raise DriveCacheError(f"Impossible Content-Range header: {value!r}")
+        return start, end, total
+
+    @staticmethod
+    def _verify_download(path: Path, expected_size: int | None, expected_md5: str | None) -> None:
+        actual_size = path.stat().st_size
+        if expected_size is not None and expected_size > 0 and actual_size != expected_size:
+            raise DriveCacheError(
+                f"Incomplete Drive download: {actual_size}/{expected_size} bytes"
+            )
+        if expected_md5:
+            digest = hashlib.md5()
+            with path.open("rb") as handle:
+                for block in iter(lambda: handle.read(8 * 1024 * 1024), b""):
+                    digest.update(block)
+            actual_md5 = digest.hexdigest()
+            if actual_md5.lower() != expected_md5.lower():
+                raise DriveCacheError(
+                    f"Drive MD5 mismatch: got {actual_md5}, expected {expected_md5}"
+                )
+
+    def _probe_range(self, file_id: str, total: int) -> str | None:
+        """Confirm that Drive really returns byte 0 only, not a full 200 response."""
+        response = self._request(
+            "GET", f"{self.API}/files/{file_id}",
+            params={"alt": "media"},
+            headers={"Range": "bytes=0-0", "Accept-Encoding": "identity"},
+            stream=True, timeout=60,
+        )
+        try:
+            if response.status_code == 200:
+                raise _RangeUnsupported("Drive ignored the Range header (HTTP 200).")
+            if response.status_code != 206:
+                raise DriveCacheError(
+                    f"Drive range probe failed ({response.status_code}): {response.text[:500]}"
+                )
+            if self._parse_content_range(response.headers.get("Content-Range", "")) != (0, 0, total):
+                raise DriveCacheError("Drive range probe returned an unexpected Content-Range.")
+            first = next(response.iter_content(chunk_size=1), b"")
+            if len(first) != 1:
+                raise DriveCacheError("Drive range probe did not return exactly one byte.")
+            etag = response.headers.get("ETag")
+            return etag if etag and not etag.strip().startswith("W/") else None
+        finally:
+            response.close()
+
+    def _download_range(
+        self, file_id: str, start: int, end: int, total: int,
+        etag: str | None, part_path: Path, progress: Callable[[int], None],
+    ) -> None:
+        """Download one immutable byte range to its own temporary file."""
+        expected = end - start + 1
+        temporary = part_path.with_suffix(part_path.suffix + ".partial")
+        last_error = None
+        for attempt in range(4):
+            headers = {
+                "Authorization": "Bearer " + self._token(),
+                "Range": f"bytes={start}-{end}",
+                "Accept-Encoding": "identity",
+            }
+            if etag:
+                headers["If-Match"] = etag
+            try:
+                with requests.Session() as session:
+                    response = session.get(
+                        f"{self.API}/files/{file_id}",
+                        params={"alt": "media"}, headers=headers,
+                        stream=True, timeout=(20, 180),
+                    )
+                    try:
+                        if response.status_code == 401 and attempt < 3:
+                            self._token(force=True)
+                            last_error = DriveCacheError("Drive access token expired during range download.")
+                            continue
+                        if response.status_code == 200:
+                            raise _RangeUnsupported(
+                                "Drive stopped honoring Range requests; switching to safe sequential download."
+                            )
+                        if response.status_code in (429, 500, 502, 503, 504):
+                            retry_after = response.headers.get("Retry-After", "")
+                            delay = min(float(retry_after), 20.0) if retry_after.isdigit() else min(2 ** attempt, 8)
+                            last_error = DriveCacheError(
+                                f"Transient Drive HTTP {response.status_code} for bytes {start}-{end}"
+                            )
+                            if attempt < 3:
+                                time.sleep(delay)
+                                continue
+                            raise last_error
+                        if response.status_code != 206:
+                            raise DriveCacheError(
+                                f"Drive range {start}-{end} failed ({response.status_code}): "
+                                f"{response.text[:500]}"
+                            )
+                        actual_range = self._parse_content_range(
+                            response.headers.get("Content-Range", "")
+                        )
+                        if actual_range != (start, end, total):
+                            raise DriveCacheError(
+                                f"Drive returned Content-Range {actual_range}, "
+                                f"expected {(start, end, total)}"
+                            )
+                        length = response.headers.get("Content-Length")
+                        if length and int(length) != expected:
+                            raise DriveCacheError(
+                                f"Drive range length mismatch for {start}-{end}: {length} != {expected}"
+                            )
+                        done = 0
+                        with temporary.open("wb") as handle:
+                            for block in response.iter_content(chunk_size=1024 * 1024):
+                                if not block:
+                                    continue
+                                done += len(block)
+                                if done > expected:
+                                    raise DriveCacheError(
+                                        f"Drive sent too many bytes for range {start}-{end}"
+                                    )
+                                handle.write(block)
+                                progress(len(block))
+                        if done != expected:
+                            raise DriveCacheError(
+                                f"Truncated Drive range {start}-{end}: {done}/{expected} bytes"
+                            )
+                        temporary.replace(part_path)
+                        return
+                    finally:
+                        response.close()
+            except _RangeUnsupported:
+                temporary.unlink(missing_ok=True)
+                raise
+            except requests.RequestException as exc:
+                last_error = exc
+                if attempt < 3:
+                    time.sleep(min(2 ** attempt, 8))
+                    continue
+            finally:
+                if temporary.exists() and (not part_path.exists()):
+                    # A failed attempt must never be mistaken for a completed part.
+                    temporary.unlink(missing_ok=True)
+        raise DriveCacheError(
+            f"Could not download Drive range {start}-{end}: {last_error}"
+        ) from last_error
+
+    def _download_sequential(
+        self, file_id: str, destination: Path, total: int,
+        expected_md5: str | None, name: str,
+    ) -> None:
+        temporary = destination.with_suffix(destination.suffix + ".partial")
+        last_error = None
+        for attempt in range(3):
+            temporary.unlink(missing_ok=True)
+            response = None
+            try:
+                response = self._request(
+                    "GET", f"{self.API}/files/{file_id}",
+                    params={"alt": "media"}, stream=True, timeout=180,
+                )
+                if not response.ok:
+                    raise DriveCacheError(
+                        f"Drive download failed ({response.status_code}): {response.text[:1000]}"
+                    )
+                done = 0
+                started = time.monotonic()
+                with temporary.open("wb") as handle:
+                    for block in response.iter_content(chunk_size=8 * 1024 * 1024):
+                        if block:
+                            handle.write(block)
+                            done += len(block)
+                            if total:
+                                _write_progress(f"Drive download {name}", done, total, started)
+                if total:
+                    _write_progress(f"Drive download {name}", done, total, started)
+                    _finish_progress()
+                response_size = int(response.headers.get("Content-Length", "0") or 0)
+                self._verify_download(temporary, total or response_size or None, expected_md5)
+                temporary.replace(destination)
+                return
+            except (requests.RequestException, DriveCacheError) as exc:
+                last_error = exc
+                temporary.unlink(missing_ok=True)
+                if attempt < 2:
+                    time.sleep(min(2 ** attempt, 8))
+            finally:
+                if response is not None:
+                    response.close()
+        raise DriveCacheError(f"Sequential Drive download failed for {name}: {last_error}") from last_error
+
+    def download_named(
+        self, name: str, parent_id: str, destination: str | Path,
+        workers: int = 4, chunk_size: int = 8 * 1024 * 1024,
+    ) -> bool:
+        """Download a Drive blob in parallel byte ranges, with verified sequential fallback.
+
+        Only HTTP 206 responses with exact Content-Range and byte counts are accepted.
+        A server that ignores Range is detected by a one-byte probe and falls back to
+        sequential transfer. Each range has an isolated temporary file; the final archive
+        is assembled in order, size/Drive-MD5 checked, and atomically promoted.
+        """
         matches = self.list_named(name, parent_id)
-        files = [item for item in matches if item.get("mimeType") != "application/vnd.google-apps.folder"]
+        files = [item for item in matches
+                 if item.get("mimeType") != "application/vnd.google-apps.folder"]
         if not files:
             return False
         item = max(files, key=lambda entry: int(entry.get("size", 0)))
+        file_id = item["id"]
+        total = int(item.get("size", 0))
+        expected_md5 = item.get("md5Checksum")
         destination = Path(destination)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        temp = destination.with_suffix(destination.suffix + ".partial")
-        response = self._request("GET", f"{self.API}/files/{item['id']}",
-                                 params={"alt": "media"}, stream=True, timeout=180)
-        if not response.ok:
-            raise DriveCacheError(f"Drive download failed ({response.status_code}): {response.text[:1000]}")
-        total = int(item.get("size", 0))
-        done = 0
+
+        # Small or metadata-less files are simpler and faster as one request.
+        if total <= 0 or total < chunk_size or workers <= 1:
+            self._download_sequential(file_id, destination, total, expected_md5, name)
+            return True
+
+        parts_dir = destination.with_name(destination.name + ".parts")
+        temporary = destination.with_suffix(destination.suffix + ".partial")
+        import shutil
+        shutil.rmtree(parts_dir, ignore_errors=True)
+        temporary.unlink(missing_ok=True)
+        parts_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            etag = self._probe_range(file_id, total)
+        except _RangeUnsupported as exc:
+            print(f"Drive parallel download unavailable: {exc} Falling back to sequential.")
+            shutil.rmtree(parts_dir, ignore_errors=True)
+            self._download_sequential(file_id, destination, total, expected_md5, name)
+            return True
+
+        segments = self._range_segments(total, chunk_size)
+        progress_lock = threading.Lock()
+        progress_done = 0
         started = time.monotonic()
-        with temp.open("wb") as handle:
-            for chunk in response.iter_content(chunk_size=8 * 1024 * 1024):
-                if chunk:
-                    handle.write(chunk)
-                    done += len(chunk)
-                    if total:
-                        _write_progress(f"Drive download {name}", done, total, started)
-        if total:
-            _write_progress(f"Drive download {name}", done, total, started)
+
+        def report(amount: int) -> None:
+            nonlocal progress_done
+            with progress_lock:
+                progress_done += amount
+                _write_progress(f"Drive parallel download {name}", progress_done, total, started)
+
+        try:
+            max_workers = max(1, min(int(workers), 4, len(segments)))
+            print(
+                f"Drive parallel download: {len(segments)} ranges, "
+                f"{max_workers} workers, {chunk_size // (1024 * 1024)} MiB/range"
+            )
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+                futures = [
+                    pool.submit(
+                        self._download_range, file_id, start, end, total, etag,
+                        parts_dir / f"part-{index:05d}.bin", report,
+                    )
+                    for index, (start, end) in enumerate(segments)
+                ]
+                for future in concurrent.futures.as_completed(futures):
+                    future.result()
+
+            with temporary.open("wb") as output:
+                for index, _ in enumerate(segments):
+                    part = parts_dir / f"part-{index:05d}.bin"
+                    if not part.is_file():
+                        raise DriveCacheError(f"Missing completed Drive range: {part.name}")
+                    with part.open("rb") as source:
+                        for block in iter(lambda: source.read(8 * 1024 * 1024), b""):
+                            output.write(block)
+
+            self._verify_download(temporary, total, expected_md5)
+            temporary.replace(destination)
             _finish_progress()
-        if total and done != total:
-            temp.unlink(missing_ok=True)
-            raise DriveCacheError(f"Incomplete Drive download for {name}: {done}/{total} bytes")
-        temp.replace(destination)
-        return True
+            return True
+        except _RangeUnsupported as exc:
+            print(f"\nDrive range support changed during transfer: {exc}")
+            temporary.unlink(missing_ok=True)
+            shutil.rmtree(parts_dir, ignore_errors=True)
+            self._download_sequential(file_id, destination, total, expected_md5, name)
+            return True
+        except Exception:
+            temporary.unlink(missing_ok=True)
+            raise
+        finally:
+            shutil.rmtree(parts_dir, ignore_errors=True)
 
     def upload_file(self, source: str | Path, name: str, parent_id: str,
                     mime_type: str = "application/octet-stream") -> dict:
