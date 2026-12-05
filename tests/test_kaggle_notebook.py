@@ -38,6 +38,7 @@ class KaggleNotebookTests(unittest.TestCase):
         self.assertIn("stage_runtime", source)
         self.assertIn("TOTAL_FREE_MIB", source)
         self.assertIn("REMOTE_SHA256", source)
+        self.assertIn("saved_manifests", source)
         self.assertIn("temp_free", source)
         self.assertIn("stop_server()", source)
         self.assertNotIn("CUDA_VISIBLE_DEVICES'] = '0'", source)
