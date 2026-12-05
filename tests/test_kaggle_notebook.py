@@ -77,6 +77,15 @@ class KaggleNotebookTests(unittest.TestCase):
         self.assertIn('"--protocol", "http2"', tunnel)
         self.assertIn('candidate_url + "/v1/models"', tunnel)
         self.assertIn('headers=auth_headers', tunnel)
+        self.assertIn('unauthenticated_local.status_code != 401', tunnel)
+        self.assertIn('unauthenticated_remote.status_code != 401', tunnel)
+        server_cell = next(
+            "".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"]
+            for cell in self.data["cells"]
+            if "SERVER_PROC = subprocess.Popen(args" in
+            ("".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"])
+        )
+        self.assertIn('args += ["--api-key", API_KEY]', server_cell)
         self.assertIn("def stop_tunnel():", tunnel)
         self.assertIn("_BASE_STOP_SERVER = stop_server", tunnel)
         self.assertNotIn("print(API_KEY)", tunnel)
