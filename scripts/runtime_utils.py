@@ -1,113 +1,149 @@
-"""Helpers for the Colab Gemma runtime: GPU detection, backup validation and model verification.
-
-Standard library only, so the functions can be unit-tested outside Colab.
-"""
+"""Portable validation helpers shared by the Colab and Kaggle launchers."""
 from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 REQUIRED_BIN_FILES = [
-    "llama-server",
-    "libllama-server-impl.so",
-    "libllama-common.so.1",
-    "libmtmd.so.1",
-    "libllama.so.1",
-    "libggml.so.1",
-    "libggml-base.so.1",
-    "libggml-cpu.so.1",
-    "libggml-cuda.so.1",
+    "llama-server", "libllama-server-impl.so", "libllama-common.so.1",
+    "libmtmd.so.1", "libllama.so.1", "libggml.so.1", "libggml-base.so.1",
+    "libggml-cpu.so.1", "libggml-cuda.so.1",
 ]
-
 BUILD_INFO_NAME = "build-info.json"
-
-# The original flat bin/ backup was built only for T4 (sm_75), so it is accepted for that GPU
-# even though it has no build-info.json.
 LEGACY_ARCH = "75"
 
 
-def query_gpu() -> tuple[str, str]:
-    """Return (gpu_name, compute_capability such as '7.5') from nvidia-smi."""
+def query_gpus() -> list[dict[str, str]]:
+    """Return every visible NVIDIA GPU; never silently discard devices after index 0."""
     out = subprocess.run(
-        ["nvidia-smi", "--query-gpu=name,compute_cap", "--format=csv,noheader"],
-        text=True,
-        capture_output=True,
+        ["nvidia-smi", "--query-gpu=name,compute_cap,memory.total,memory.free",
+         "--format=csv,noheader,nounits"],
+        text=True, capture_output=True, check=False,
     )
-    lines = out.stdout.strip().splitlines()
-    if out.returncode != 0 or not lines:
-        raise RuntimeError("nvidia-smi did not report a GPU: " + (out.stderr or out.stdout).strip())
-    name, cc = (part.strip() for part in lines[0].split(",", 1))
-    return name, cc
+    if out.returncode:
+        raise RuntimeError("nvidia-smi failed: " + (out.stderr or out.stdout).strip())
+    devices = []
+    for line in out.stdout.splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) < 4:
+            raise RuntimeError(f"Unexpected nvidia-smi row: {line!r}")
+        devices.append({"name": parts[0], "compute_cap": parts[1],
+                        "memory_total_mib": parts[2], "memory_free_mib": parts[3]})
+    if not devices:
+        raise RuntimeError("No NVIDIA GPU is visible to this runtime.")
+    return devices
+
+
+def query_gpu() -> tuple[str, str]:
+    """Backward-compatible first-GPU helper used by the Colab notebook."""
+    first = query_gpus()[0]
+    return first["name"], first["compute_cap"]
 
 
 def arch_from_compute_cap(compute_cap: str) -> str:
-    """Convert '7.5' to '75' (the CUDA architecture number used by CMake)."""
-    major, minor = compute_cap.split(".", 1)
-    return f"{int(major)}{int(minor)}"
+    """Convert a validated compute capability such as 7.5 to 75."""
+    match = re.fullmatch(r"(\d+)\.(\d+)", str(compute_cap).strip())
+    if not match or len(match.group(2)) != 1:
+        raise ValueError(f"Invalid CUDA compute capability: {compute_cap!r}")
+    return f"{int(match.group(1))}{int(match.group(2))}"
 
 
 def load_config(path: str | Path) -> dict:
     cfg = json.loads(Path(path).read_text(encoding="utf-8"))
-    required = [
-        "model_name", "hf_repo_id", "hf_revision", "model_file", "min_model_bytes",
-        "context_length", "port", "llama_cpp_commit", "repo_ref", "drive_root",
-    ]
+    required = ["model_name", "hf_repo_id", "hf_revision", "model_file",
+                "min_model_bytes", "context_length", "port", "llama_cpp_commit",
+                "repo_ref", "drive_root"]
     missing = [key for key in required if key not in cfg]
     if missing:
         raise KeyError(f"model-config.json is missing: {missing}")
+    for key in ("model_name", "hf_repo_id", "hf_revision", "model_file",
+                "llama_cpp_commit", "repo_ref", "drive_root"):
+        if not isinstance(cfg[key], str) or not cfg[key].strip():
+            raise ValueError(f"{key} must be a non-empty string")
+    if Path(cfg["model_file"]).name != cfg["model_file"] or cfg["model_file"] in {".", ".."}:
+        raise ValueError("model_file must be a filename, not a path")
+    if not re.fullmatch(r"[0-9a-fA-F]{40}", cfg["llama_cpp_commit"]):
+        raise ValueError("llama_cpp_commit must be a full 40-character commit SHA")
+    for key, low, high in (("min_model_bytes", 1, 1_000_000_000_000),
+                           ("context_length", 256, 131072), ("port", 1, 65535)):
+        value = cfg[key]
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            raise ValueError(f"{key} must be an integer in [{low}, {high}]")
+    expected = cfg.get("expected_sha256", "")
+    if expected and not re.fullmatch(r"[0-9a-fA-F]{64}", expected):
+        raise ValueError("expected_sha256 must be empty or a 64-character hex digest")
     return cfg
 
 
-def bin_backup_status(bin_dir: str | Path, expected_arch: str, expected_commit: str) -> tuple[bool, str]:
-    """Check that a Drive runtime backup is complete and was built for this GPU and commit.
+def _is_elf(path: Path) -> bool:
+    try:
+        with path.open("rb") as handle:
+            return handle.read(4) == b"\x7fELF"
+    except OSError:
+        return False
 
-    build-info.json is written last by the build script, so its presence also marks a finished copy.
-    """
+
+def bin_backup_status(bin_dir: str | Path, expected_arch: str,
+                      expected_commit: str) -> tuple[bool, str]:
+    """Validate runtime manifest, required files and ELF headers before accepting a cache."""
     directory = Path(bin_dir)
     if not directory.is_dir():
-        return False, "backup directory does not exist"
+        return False, "runtime directory does not exist"
     missing = [name for name in REQUIRED_BIN_FILES if not (directory / name).is_file()]
     if missing:
         return False, f"missing files: {missing}"
+    invalid = [name for name in REQUIRED_BIN_FILES if not _is_elf(directory / name)]
+    if invalid:
+        return False, f"not valid ELF binaries/libraries: {invalid}"
+    server = directory / "llama-server"
+    if not os.access(server, os.X_OK):
+        return False, "llama-server is not executable"
     info_path = directory / BUILD_INFO_NAME
     if not info_path.is_file():
-        return False, f"{BUILD_INFO_NAME} missing (backup incomplete or from an older layout)"
+        return False, f"{BUILD_INFO_NAME} missing"
     try:
         info = json.loads(info_path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        return False, f"{BUILD_INFO_NAME} is not valid JSON: {exc}"
-    if str(info.get("cuda_arch")) != str(expected_arch):
-        return False, f"built for sm_{info.get('cuda_arch')}, current GPU is sm_{expected_arch}"
+    except (json.JSONDecodeError, OSError) as exc:
+        return False, f"{BUILD_INFO_NAME} cannot be read: {exc}"
+    architectures = info.get("cuda_architectures")
+    if not architectures:
+        architectures = [str(info.get("cuda_arch", ""))]
+    if isinstance(architectures, str):
+        architectures = [x for x in architectures.replace(",", ";").split(";") if x]
+    if str(expected_arch) not in {str(x) for x in architectures}:
+        return False, f"runtime architectures {architectures} do not include sm_{expected_arch}"
     if info.get("llama_cpp_commit") != expected_commit:
-        return False, f"built from llama.cpp {info.get('llama_cpp_commit')}, expected {expected_commit}"
-    return True, f"valid backup (sm_{expected_arch}, commit {expected_commit[:7]})"
+        return False, f"runtime commit {info.get('llama_cpp_commit')} != expected {expected_commit}"
+    hashes = info.get("sha256", {})
+    if hashes:
+        for name in REQUIRED_BIN_FILES:
+            expected = hashes.get(name)
+            if not expected or sha256_file(directory / name) != expected:
+                return False, f"runtime hash mismatch or missing hash: {name}"
+    return True, f"valid runtime (sm_{expected_arch}, commit {expected_commit[:7]})"
 
 
-def find_runtime_backup(drive_root: str | Path, arch: str, expected_commit: str) -> tuple[Path | None, str]:
-    """Return (directory, reason) for the first usable runtime backup, or (None, reason).
-
-    Order: bin/sm<arch>/ with a valid build-info.json, then the legacy flat bin/ directory
-    when the GPU is sm_75 and every required file is present.
-    """
+def find_runtime_backup(drive_root: str | Path, arch: str,
+                        expected_commit: str) -> tuple[Path | None, str]:
     root = Path(drive_root)
     current = root / "bin" / f"sm{arch}"
-    ok, current_reason = bin_backup_status(current, arch, expected_commit)
+    ok, reason = bin_backup_status(current, arch, expected_commit)
     if ok:
-        return current, current_reason
+        return current, reason
     legacy = root / "bin"
-    if arch == LEGACY_ARCH and all((legacy / name).is_file() for name in REQUIRED_BIN_FILES):
-        return legacy, "using existing bin/ backup (built for sm_75; commit not recorded, so not verified)"
-    return None, f"no usable backup: sm{arch} -> {current_reason}; legacy bin/ -> not usable for sm_{arch}"
+    if arch == LEGACY_ARCH and all((legacy / n).is_file() and _is_elf(legacy / n)
+                                   for n in REQUIRED_BIN_FILES):
+        return legacy, "legacy sm_75 runtime accepted without commit/hash manifest"
+    return None, f"no valid runtime: sm{arch} -> {reason}; legacy bin/ -> not usable"
 
 
 def ensure_executables(directory: str | Path) -> list[str]:
-    """Give execute permission to every runtime file that is not a shared library.
-
-    Google Drive does not keep Unix execute bits, so copies from Drive need this.
-    Returns the names that were changed.
-    """
     changed = []
     for entry in Path(directory).iterdir():
         if entry.is_file() and ".so" not in entry.name:
@@ -118,7 +154,7 @@ def ensure_executables(directory: str | Path) -> list[str]:
     return changed
 
 
-def sha256_file(path: str | Path, chunk_size: int = 16 * 1024 * 1024) -> str:
+def sha256_file(path: str | Path, chunk_size: int = 8 * 1024 * 1024) -> str:
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
         for block in iter(lambda: handle.read(chunk_size), b""):
@@ -126,32 +162,70 @@ def sha256_file(path: str | Path, chunk_size: int = 16 * 1024 * 1024) -> str:
     return digest.hexdigest()
 
 
-def verify_model(path: str | Path, min_bytes: int, expected_sha256: str | None = None) -> tuple[str, str]:
-    """Verify a GGUF file and return (sha256, note).
-
-    With expected_sha256 set, the file must match it exactly.
-    Without it, the first hash is recorded in a '.sha256' sidecar next to the model
-    and later runs must match that record (trust on first use).
-    """
+def verify_model(path: str | Path, min_bytes: int,
+                 expected_sha256: str | None = None,
+                 manifest_path: str | Path | None = None) -> tuple[str, str]:
+    """Validate GGUF magic/size and SHA-256; sidecar may live on writable storage."""
     model = Path(path)
     if not model.is_file():
         raise FileNotFoundError(f"model not found: {model}")
     size = model.stat().st_size
     if size < min_bytes:
-        raise ValueError(f"model is too small ({size} bytes, expected at least {min_bytes}); delete it and rerun")
+        raise ValueError(f"model too small: {size} bytes; expected at least {min_bytes}")
+    with model.open("rb") as handle:
+        if handle.read(4) != b"GGUF":
+            raise ValueError(f"invalid GGUF magic: {model}")
     digest = sha256_file(model)
     if expected_sha256:
-        if digest != expected_sha256.lower():
-            raise ValueError(f"sha256 mismatch: got {digest}, config expects {expected_sha256}")
-        return digest, "matches expected_sha256 in config"
-    sidecar = model.with_name(model.name + ".sha256")
+        expected = expected_sha256.strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", expected):
+            raise ValueError("expected_sha256 must contain exactly 64 hexadecimal characters")
+        if digest != expected:
+            raise ValueError(f"sha256 mismatch: got {digest}, expected {expected}")
+        return digest, "matches pinned SHA-256"
+    sidecar = Path(manifest_path) if manifest_path else model.with_name(model.name + ".sha256")
     if sidecar.is_file():
-        recorded = sidecar.read_text(encoding="utf-8").split()[0]
+        tokens = sidecar.read_text(encoding="utf-8").strip().split()
+        recorded = tokens[0].lower() if tokens else ""
         if recorded != digest:
-            raise ValueError(
-                "model differs from the sha256 recorded on first use. "
-                "If you intentionally changed the model, delete the .sha256 sidecar and rerun."
-            )
-        return digest, "matches sha256 recorded on first use (set expected_sha256 to pin it)"
+            raise ValueError(f"model SHA-256 differs from manifest {sidecar}")
+        return digest, "matches trust-on-first-use SHA-256 manifest"
+    sidecar.parent.mkdir(parents=True, exist_ok=True)
     sidecar.write_text(f"{digest}  {model.name}\n", encoding="utf-8")
-    return digest, "sha256 recorded on first use (set expected_sha256 in config to pin it)"
+    return digest, "SHA-256 recorded in writable trust-on-first-use manifest"
+
+
+def find_model_candidates(input_root: str | Path, model_file: str) -> list[Path]:
+    """Stable candidate order; caller must reject ambiguity rather than choose arbitrarily."""
+    root = Path(input_root)
+    if not root.exists():
+        return []
+    return sorted((p for p in root.rglob(model_file) if p.is_file()),
+                  key=lambda p: (len(p.parts), str(p).lower()))
+
+
+def check_disk_space(path: str | Path, required_bytes: int) -> tuple[bool, int]:
+    free = shutil.disk_usage(Path(path)).free
+    return free >= required_bytes, free
+
+
+def stage_runtime(source: str | Path, destination: str | Path) -> Path:
+    """Copy a runtime into a clean sibling staging directory, then swap it into place."""
+    src, dst = Path(source), Path(destination)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix=dst.name + ".staging-", dir=dst.parent))
+    try:
+        shutil.copytree(src, stage, dirs_exist_ok=True)
+        old = dst.with_name(dst.name + ".old")
+        if old.exists():
+            shutil.rmtree(old)
+        if dst.exists():
+            dst.replace(old)
+        stage.replace(dst)
+        if old.exists():
+            shutil.rmtree(old)
+    except Exception:
+        if stage.exists():
+            shutil.rmtree(stage, ignore_errors=True)
+        raise
+    return dst
