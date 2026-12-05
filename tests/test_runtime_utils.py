@@ -94,9 +94,23 @@ class BackupStatusTests(unittest.TestCase):
         (d / "build-info.json").write_text(json.dumps(info))
         self.assertTrue(ru.bin_backup_status(d, "86", COMMIT)[0])
 
+    def test_missing_hash_manifest_rejected_when_required(self):
+        d = make_backup(self.root / "b")
+        info = json.loads((d / "build-info.json").read_text())
+        info.pop("sha256")
+        (d / "build-info.json").write_text(json.dumps(info))
+        ok, reason = ru.bin_backup_status(d, "75", COMMIT, require_hashes=True)
+        self.assertFalse(ok)
+        self.assertIn("SHA-256", reason)
+
+    def test_read_only_runtime_file_can_be_validated_before_staging(self):
+        d = make_backup(self.root / "b")
+        os.chmod(d / "llama-server", 0o444)
+        self.assertTrue(ru.bin_backup_status(d, "75", COMMIT, require_hashes=True)[0])
+
     def test_valid_backup_accepted(self):
         d = make_backup(self.root / "b")
-        self.assertTrue(ru.bin_backup_status(d, "75", COMMIT)[0])
+        self.assertTrue(ru.bin_backup_status(d, "75", COMMIT, require_hashes=True)[0])
 
 
 class ModelTests(unittest.TestCase):
