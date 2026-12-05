@@ -21,11 +21,13 @@ done
 CUDA_VERSION="$(nvcc --version | sed -n 's/.*release \([0-9.]*\).*/\1/p')"
 NVCC_PATH="$(readlink -f "$(command -v nvcc)")"
 CUDA_ROOT="$(dirname "$(dirname "$NVCC_PATH")")"
-CUDA_DRIVER_STUB="$(find "$CUDA_ROOT" -name libcuda.so -path '*/stubs/*' -print -quit 2>/dev/null || true)"
-[[ -n "$CUDA_DRIVER_STUB" && -r "$CUDA_DRIVER_STUB" ]] || {
-  echo "CUDA Toolkit driver stub libcuda.so not found under $CUDA_ROOT" >&2
-  exit 1
-}
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/cuda_driver_library.sh"
+CUDA_DRIVER_LIBRARY="$(resolve_cuda_driver_library "$CUDA_ROOT")"
+CUDA_DRIVER_RUNTIME_DIR="$(resolve_cuda_driver_runtime_dir "$CUDA_ROOT")"
+export LD_LIBRARY_PATH="$CUDA_DRIVER_RUNTIME_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+echo "CUDA link library: $CUDA_DRIVER_LIBRARY"
+echo "CUDA runtime library directory: $CUDA_DRIVER_RUNTIME_DIR"
 if [[ ! -d "$SRC/.git" ]]; then
   [[ ! -e "$SRC" || -z "$(find "$SRC" -mindepth 1 -maxdepth 1 -print -quit)" ]] || {
     echo "Source path exists but is not a Git checkout: $SRC" >&2; exit 1;
@@ -42,7 +44,7 @@ cmake -S "$SRC" -B "$BUILD" \
   -DGGML_CUDA=ON -DGGML_NATIVE=OFF \
   -DCMAKE_CUDA_ARCHITECTURES="$CUDA_ARCHS" \
   -DCMAKE_BUILD_TYPE=Release \
-  -DCUDA_cuda_driver_LIBRARY="$CUDA_DRIVER_STUB" \
+  -DCUDA_cuda_driver_LIBRARY="$CUDA_DRIVER_LIBRARY" \
   -DLLAMA_BUILD_SERVER=ON
 JOBS="${BUILD_JOBS:-2}"
 cmake --build "$BUILD" --config Release --target llama-server -j"$JOBS"
@@ -50,7 +52,7 @@ SERVER="$BUILD/bin/llama-server"
 test -x "$SERVER"
 "$SERVER" --version
 if command -v ldd >/dev/null; then
-  LDD_OUT="$(ldd "$SERVER" 2>&1 || true)"
+  LDD_OUT="$(LD_LIBRARY_PATH="$CUDA_DRIVER_RUNTIME_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$SERVER" 2>&1 || true)"
   if grep -q "not found" <<< "$LDD_OUT"; then echo "$LDD_OUT" >&2; exit 1; fi
 fi
 if [[ -n "$PERSIST_BIN_DIR" ]]; then
