@@ -85,7 +85,10 @@ class KaggleNotebookTests(unittest.TestCase):
             if "SERVER_PROC = subprocess.Popen(args" in
             ("".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"])
         )
-        self.assertIn('args += ["--api-key", API_KEY]', server_cell)
+        self.assertIn('args += ["--api-key-file", str(API_KEY_FILE)]', server_cell)
+        self.assertIn('API_KEY_FILE.chmod(0o600)', server_cell)
+        self.assertIn('API_KEY_FILE.unlink(missing_ok=True)', server_cell)
+        self.assertNotIn('args += ["--api-key", API_KEY]', server_cell)
         self.assertIn("def stop_tunnel():", tunnel)
         self.assertIn("_BASE_STOP_SERVER = stop_server", tunnel)
         self.assertNotIn("print(API_KEY)", tunnel)
