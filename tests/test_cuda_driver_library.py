@@ -13,6 +13,7 @@ class CudaDriverLibraryTests(unittest.TestCase):
         env = os.environ.copy()
         env.pop("CUDA_DRIVER_LIBRARY_PATH", None)
         env.pop("CUDA_DRIVER_RUNTIME_LIBRARY_PATH", None)
+        env["CUDA_DRIVER_SEARCH_SYSTEM"] = "0"
         if extra_env:
             env.update(extra_env)
         command = f'source "{HELPER}"; {function} "{cuda_root}"'
