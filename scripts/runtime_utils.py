@@ -7,7 +7,9 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
+import time
 from pathlib import Path
 
 REQUIRED_BIN_FILES = [
@@ -160,13 +162,31 @@ def sha256_file(path: str | Path, chunk_size: int = 8 * 1024 * 1024,
     total = target.stat().st_size
     done = 0
     next_report = 512 * 1024 * 1024
+    started = time.monotonic()
     with target.open("rb") as handle:
         for block in iter(lambda: handle.read(chunk_size), b""):
             digest.update(block)
             done += len(block)
             if progress_label and (done >= next_report or done == total):
-                print(f"{progress_label}: {done / total * 100:.1f}% ({done / 1024**3:.2f}/{total / 1024**3:.2f} GiB)", flush=True)
+                elapsed = max(time.monotonic() - started, 0.001)
+                speed = done / elapsed
+                percent = done / total * 100 if total else 100.0
+                width = 24
+                filled = min(width, int(width * percent / 100))
+                bar = "=" * filled + (">" if filled < width else "")
+                bar += "." * (width - len(bar))
+                eta = (total - done) / speed if speed > 0 else 0
+                eta_text = f"{int(eta // 60):02d}:{int(eta % 60):02d}" if speed > 0 else "--:--"
+                sys.stdout.write(
+                    f"\r{progress_label} [{bar}] {percent:6.2f}% | "
+                    f"{done / 1024**2:,.0f}/{total / 1024**2:,.0f} MiB | "
+                    f"{speed / 1024**2:.1f} MiB/s | ETA {eta_text}"
+                )
+                sys.stdout.flush()
                 next_report = done + 512 * 1024 * 1024
+    if progress_label:
+        sys.stdout.write("\n")
+        sys.stdout.flush()
     return digest.hexdigest()
 
 

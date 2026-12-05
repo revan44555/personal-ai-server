@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 from pathlib import Path
 from typing import Callable
@@ -12,6 +13,30 @@ import requests
 
 class DriveCacheError(RuntimeError):
     pass
+
+
+
+def _write_progress(label: str, done: int, total: int, started: float) -> None:
+    """Render transfer progress in-place instead of appending a log line per chunk."""
+    elapsed = max(time.monotonic() - started, 0.001)
+    speed = done / elapsed
+    percent = min(100.0, done / total * 100) if total else 0.0
+    width = 24
+    filled = min(width, int(width * percent / 100))
+    bar = "=" * filled + (">" if filled < width else "")
+    bar += "." * (width - len(bar))
+    eta = (total - done) / speed if total and speed > 0 else 0
+    eta_text = f"{int(eta // 60):02d}:{int(eta % 60):02d}" if speed > 0 else "--:--"
+    line = (f"\r{label} [{bar}] {percent:6.2f}% | "
+            f"{done / 1024**2:,.0f}/{total / 1024**2:,.0f} MiB | "
+            f"{speed / 1024**2:.1f} MiB/s | ETA {eta_text}")
+    sys.stdout.write(line)
+    sys.stdout.flush()
+
+
+def _finish_progress() -> None:
+    sys.stdout.write("\n")
+    sys.stdout.flush()
 
 
 class DriveCache:
@@ -119,13 +144,17 @@ class DriveCache:
             raise DriveCacheError(f"Drive download failed ({response.status_code}): {response.text[:1000]}")
         total = int(item.get("size", 0))
         done = 0
+        started = time.monotonic()
         with temp.open("wb") as handle:
             for chunk in response.iter_content(chunk_size=8 * 1024 * 1024):
                 if chunk:
                     handle.write(chunk)
                     done += len(chunk)
                     if total:
-                        print(f"Drive download {name}: {done / total * 100:.1f}% ({done / 1024**3:.2f}/{total / 1024**3:.2f} GiB)", flush=True)
+                        _write_progress(f"Drive download {name}", done, total, started)
+        if total:
+            _write_progress(f"Drive download {name}", done, total, started)
+            _finish_progress()
         if total and done != total:
             temp.unlink(missing_ok=True)
             raise DriveCacheError(f"Incomplete Drive download for {name}: {done}/{total} bytes")
@@ -161,6 +190,7 @@ class DriveCache:
 
         chunk_size = 8 * 1024 * 1024  # multiple of 256 KiB
         offset = 0
+        started = time.monotonic()
         with source.open("rb") as handle:
             while offset < total:
                 handle.seek(offset)
@@ -183,13 +213,17 @@ class DriveCache:
                         offset = int(received.rsplit("-", 1)[1]) + 1 if received else 0
                         continue
                     if status.ok:
+                        _write_progress(f"Drive upload {name}", total, total, started)
+                        _finish_progress()
                         return status.json()
                     raise DriveCacheError(f"Could not resume Drive upload ({status.status_code}).")
                 if response.status_code == 308:
                     received = response.headers.get("Range", "")
                     offset = int(received.rsplit("-", 1)[1]) + 1 if received else 0
+                    _write_progress(f"Drive upload {name}", offset, total, started)
                 elif response.status_code in (200, 201):
-                    print(f"Drive upload {name}: 100%", flush=True)
+                    _write_progress(f"Drive upload {name}", total, total, started)
+                    _finish_progress()
                     return response.json()
                 elif response.status_code >= 500:
                     status = self.session.put(
@@ -200,10 +234,12 @@ class DriveCache:
                         received = status.headers.get("Range", "")
                         offset = int(received.rsplit("-", 1)[1]) + 1 if received else 0
                     elif status.status_code in (200, 201):
+                        _write_progress(f"Drive upload {name}", total, total, started)
+                        _finish_progress()
                         return status.json()
                     else:
                         raise DriveCacheError(f"Could not resume Drive upload after HTTP {response.status_code} ({status.status_code}).")
                 else:
                     raise DriveCacheError(f"Drive upload failed ({response.status_code}): {response.text[:1000]}")
-                print(f"Drive upload {name}: {offset / total * 100:.1f}% ({offset / 1024**3:.2f}/{total / 1024**3:.2f} GiB)", flush=True)
+                _write_progress(f"Drive upload {name}", offset, total, started)
         raise DriveCacheError(f"Drive upload ended without a completion response for {name}.")

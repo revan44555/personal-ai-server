@@ -6,7 +6,7 @@ A reproducible local OpenAI-compatible inference API for Gemma 4 E4B IT, powered
 
 ## Supported launchers
 
-- **Kaggle:** kaggle/kaggle-launcher.ipynb — preferred for repeatable GPU sessions. Uses Kaggle Input Datasets for cached model/runtime artifacts and /kaggle/working for writable staging.
+- **Kaggle:** kaggle/kaggle-launcher.ipynb — preferred for repeatable GPU sessions. Prefers attached Kaggle Input Datasets for model/runtime artifacts, then falls back to Google Drive and Hugging Face; uses /kaggle/working for writable staging.
 - **Colab:** colab/colab-launcher.ipynb — uses Google Drive for persistent model/runtime backups.
 
 ## Baseline model and runtime
@@ -27,7 +27,7 @@ The Q4_K_M quant is a quality/size compromise. Do not assume a higher context, l
 4. After the first successful run, use **Save Version** with outputs enabled. Attach the saved output as an Input Dataset in later sessions.
 5. The launcher verifies model SHA-256 and GGUF magic, resolves and records the Hugging Face revision, validates runtime ELF files and hashes, checks dynamic library dependencies, and reuses a compatible CUDA runtime Dataset when available.
 
-The first run can take longer because it downloads the model and compiles llama.cpp. Later runs can reuse the saved model and runtime artifacts. Kaggle sessions are ephemeral; the 55-minute service TTL starts only after the API becomes healthy. Stopping the server does not stop the Kaggle session: use **Stop Session** in Kaggle when finished.
+The first run can take longer because it downloads the model and compiles llama.cpp. On later runs, attach the model/runtime Dataset as Input; the launcher checks Kaggle Input before Google Drive, avoiding a repeated multi-GiB Drive restore. Kaggle sessions are ephemeral; the 55-minute service TTL starts only after the API becomes healthy. Stopping the server does not stop the Kaggle session: use **Stop Session** in Kaggle when finished.
 
 ### Kaggle artifact layout
 

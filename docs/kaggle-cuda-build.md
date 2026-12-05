@@ -5,7 +5,7 @@
 1. Enable Internet and select a Kaggle GPU.
 2. Run kaggle/kaggle-launcher.ipynb.
 3. On the first run, the notebook resolves the Hugging Face model revision, downloads the configured GGUF, verifies its magic and SHA-256, and builds llama.cpp from the exact commit in config/model-config.json.
-4. Save the notebook version with outputs. Reuse model-cache/ and llama-runtime/ as Kaggle Input Datasets on later sessions. If the model was selected from an existing Kaggle Input Dataset, keep that original model Dataset attached too; model-cache/ then contains its writable SHA-256 manifest and source metadata, not a duplicate 5 GB model copy.
+4. Save the notebook version with outputs. Attach the model Dataset and saved model-cache/ and llama-runtime/ outputs as Kaggle Input Datasets on later sessions. The launcher prefers compatible Kaggle Input artifacts before attempting Google Drive restore. If the model was selected from an existing Kaggle Input Dataset, keep that original model Dataset attached too; model-cache/ then contains its writable SHA-256 manifest and source metadata, not a duplicate 5 GB model copy.
 
 ## Runtime acceptance criteria
 
@@ -53,6 +53,6 @@ Unit tests run without a GPU and verify logic and notebook syntax. A successful 
 
 ## Google Drive persistent cache
 
-The current Kaggle launcher optionally uses Google Drive API v3 when the three OAuth values are configured as Kaggle Secrets. It stores the verified GGUF model plus source/SHA-256 metadata and a tar archive of the validated CUDA runtime. A later session restores only caches matching the current Hugging Face revision, llama.cpp commit, CUDA Toolkit version, GPU compute capabilities, and runtime file hashes. If Drive is not configured or a cache is missing/incompatible, the existing Kaggle Input / Hugging Face / local-build path remains the fallback.
+The current Kaggle launcher optionally uses Google Drive API v3 when the three OAuth values are configured as Kaggle Secrets. Kaggle Input Datasets are checked first for both model and runtime artifacts. Google Drive is the second-level fallback and stores verified model/source/SHA-256 metadata plus a tar archive of the validated CUDA runtime. A Drive restore is attempted only when a compatible Kaggle Input artifact is not attached. If Drive is unavailable or a cache is missing/incompatible, Hugging Face download and/or a local CUDA build remain the final fallback.
 
 See [google-drive-cache-setup.md](google-drive-cache-setup.md) for OAuth and Kaggle Secrets setup. The NVIDIA host driver library is never cached. Google Drive upload uses resumable chunks and prints progress.

@@ -37,6 +37,25 @@ class KaggleNotebookTests(unittest.TestCase):
         self.assertIn('source_info.get("source") != "kaggle-input"', source)
         self.assertIn("skipping duplicate model upload to Google Drive", source)
 
+    def test_kaggle_input_is_preferred_over_drive_cache(self):
+        model = self.data["cells"][5]["source"]
+        model = "".join(model) if isinstance(model, list) else model
+        self.assertLess(model.index('ru.find_model_candidates("/kaggle/input", MODEL_FILE)'),
+                        model.index("if LOCAL_MODEL is None and DRIVE is not None"))
+        runtime = self.data["cells"][7]["source"]
+        runtime = "".join(runtime) if isinstance(runtime, list) else runtime
+        self.assertLess(runtime.index('Path("/kaggle/input").rglob("build-info.json")'),
+                        runtime.index("if DRIVE is not None and valid_runtime is None"))
+
+    def test_progress_updates_in_place(self):
+        cache = (ROOT / "scripts" / "google_drive_cache.py").read_text(encoding="utf-8")
+        self.assertIn("sys.stdout.write(line)", cache)
+        self.assertIn("MiB/s", cache)
+        self.assertIn("ETA", cache)
+        runtime = (ROOT / "scripts" / "runtime_utils.py").read_text(encoding="utf-8")
+        self.assertIn("sys.stdout.write(", runtime)
+        self.assertIn("MiB/s", runtime)
+
     def test_kaggle_safety_and_reproducibility_guards(self):
         source = "\n".join(
             "".join(c["source"]) if isinstance(c["source"], list) else c["source"]
