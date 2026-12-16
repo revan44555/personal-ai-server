@@ -39,6 +39,19 @@ def port_in_use(port: int) -> bool:
         return sock.connect_ex(("127.0.0.1", port)) == 0
 
 
+def start_with_fallback(cfg: dict, server: str | Path, model: str | Path, log_path: str | Path,
+                        **options) -> "LlamaServer":
+    """Start with context_length; if that fails, retry once with context_fallback."""
+    try:
+        return LlamaServer(cfg, server, model, log_path, **options).start()
+    except (RuntimeError, TimeoutError) as exc:
+        smaller = cfg.get("context_fallback")
+        if not smaller or smaller >= cfg["context_length"] or port_in_use(cfg["port"]):
+            raise
+        print(f"Start failed with context {cfg['context_length']} ({exc}); retrying with {smaller}.")
+        return LlamaServer({**cfg, "context_length": smaller}, server, model, log_path, **options).start()
+
+
 class LlamaServer:
     """One llama-server process with its log, key file and optional time limit."""
 

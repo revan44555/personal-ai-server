@@ -106,16 +106,15 @@ const store = {
   set(area, key, value) { try { window[area].setItem(key, JSON.stringify(value)); } catch {} },
   del(area, key) { try { window[area].removeItem(key); } catch {} }
 };
-const local = ["localhost", "127.0.0.1"].includes(location.hostname);
-const settings = Object.assign({system: "", temp: 0.7, max: 1024, stream: local, remember: false},
+const settings = Object.assign({system: "", temp: 0.7, max: 1024, stream: !/\.(trycloudflare\.com|workers\.dev)$/.test(location.hostname), remember: false},
                                store.get("localStorage", "pa_settings") || {});
 let apiKey = store.get("localStorage", "pa_key") || store.get("sessionStorage", "pa_key") || "";
 let chats = store.get("localStorage", "pa_chats") || [];
 let current = chats[0] || newChat();
 let controller = null;
 let pending = [];   // files waiting to be sent
-/* About 8192 tokens of context; leaves room for the question and the answer. */
-const FILE_LIMIT = 16000;
+/* For a 16384-token context; leaves room for the question and the answer. */
+const FILE_LIMIT = 32000;
 const ROLES = {
   general: ["Ümumi", ""],
   translator: ["Tərcüməçi", "Sən tərcüməçisən. Verilən mətni tərcümə et: Azərbaycan dilindədirsə ingiliscəyə, başqa dildədirsə Azərbaycan dilinə. İstifadəçi dil göstərərsə, ona əməl et. Yalnız tərcüməni yaz."],
@@ -232,7 +231,7 @@ function toBottom(force) {
   if (force || s.scrollHeight - s.scrollTop - s.clientHeight < 120) s.scrollTop = s.scrollHeight;
 }
 function headers() {
-  const h = {"Content-Type": "application/json"};
+  const h = {"Content-Type": "application/json", "ngrok-skip-browser-warning": "1"};
   if (apiKey) h.Authorization = "Bearer " + apiKey;
   return h;
 }
@@ -240,7 +239,7 @@ function headers() {
 async function checkState() {
   const show = (cls, text) => { $("dot").className = cls; $("state").textContent = text; };
   try {
-    const health = await fetch("/health");
+    const health = await fetch("/health", {headers: headers()});
     if (!health.ok) return show("", "Model yüklənir…");
     const res = await fetch("/v1/models", {headers: headers()});
     if (res.status === 401) return show("bad", "API açarı lazımdır (Ayarlar)");

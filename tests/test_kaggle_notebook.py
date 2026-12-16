@@ -71,8 +71,8 @@ class KaggleNotebookTests(unittest.TestCase):
             "".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"]
             for cell in self.data["cells"] if cell["cell_type"] == "code"
         ]
-        tunnel = next(source for source in sources if "download_cloudflared(" in source)
-        self.assertIn("TUNNEL.start(BASE_URL, LLAMA.api_key", tunnel)
+        tunnel = next(source for source in sources if "open_tunnel(" in source)
+        self.assertIn("open_tunnel(BASE_URL, LLAMA.api_key", tunnel)
         self.assertIn("LLAMA.on_stop.append(TUNNEL.stop)", tunnel)
         # A missing Worker secret must not take down a working tunnel.
         self.assertNotIn("raise RuntimeError(\"TUNNEL_UPDATE_SECRET", tunnel)
@@ -85,7 +85,7 @@ class KaggleNotebookTests(unittest.TestCase):
                            if "API smoke test: BAŞLADI" in
                            ("".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"]))
         tunnel_index = next(i for i, cell in enumerate(cells)
-                            if "download_cloudflared(" in
+                            if "open_tunnel(" in
                             ("".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"]))
         shutdown_index = next(i for i, cell in enumerate(cells)
                               if "## 7. Dayandırma və saxlanma" in
@@ -100,7 +100,7 @@ class KaggleNotebookTests(unittest.TestCase):
         )
         self.assertIn("ru.verify_model", source)
         self.assertIn("ru.bin_backup_status", source)
-        self.assertIn("LlamaServer(", source)
+        self.assertIn("start_with_fallback(", source)
         self.assertIn("LLAMA.stop_after(", source)
         self.assertIn("HF_RESOLVED_REVISION", source)
         self.assertIn("stage_runtime", source)

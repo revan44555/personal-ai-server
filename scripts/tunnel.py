@@ -6,7 +6,9 @@ import os
 import platform
 import re
 import subprocess
+import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import requests
@@ -112,6 +114,66 @@ class QuickTunnel:
                 self.process.wait(timeout=5)
         if self._log is not None and not self._log.closed:
             self._log.close()
+
+
+NGROK_PACKAGE = "ngrok==1.8.0"
+
+
+def _outside_event_loop(function, *args, **kwargs):
+    """The ngrok SDK returns awaitables inside a running loop (Jupyter); a thread has none."""
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(function, *args, **kwargs).result()
+
+
+class NgrokTunnel:
+    """Streaming-capable tunnel with a stable address, using the official ngrok SDK."""
+
+    def __init__(self, authtoken: str, domain: str = ""):
+        self.authtoken, self.domain = authtoken.strip(), domain.strip()
+        self.url: str | None = None
+        self._sdk = None
+
+    def _load(self):
+        try:
+            import ngrok
+        except ImportError:
+            subprocess.run([sys.executable, "-m", "pip", "install", "-q", NGROK_PACKAGE],
+                           check=True, timeout=300)
+            import ngrok
+        return ngrok
+
+    def start(self, base_url: str, api_key: str, model_name: str) -> str:
+        if not (api_key or "").strip():
+            raise RuntimeError("Refusing to open a public tunnel without LLAMA_API_KEY.")
+        require_auth(base_url, api_key, model_name)
+        self._sdk = self._load()
+        options = {"authtoken": self.authtoken}
+        if self.domain:
+            options["domain"] = self.domain
+        listener = _outside_event_loop(self._sdk.forward, base_url, **options)
+        self.url = listener.url()
+        try:
+            require_auth(self.url, api_key, model_name)
+        except BaseException:
+            self.stop()
+            raise
+        return self.url
+
+    def stop(self) -> None:
+        if self._sdk is not None and self.url:
+            url, self.url = self.url, None
+            _outside_event_loop(self._sdk.disconnect, url)
+
+
+def open_tunnel(base_url: str, api_key: str, model_name: str, work_dir: str | Path,
+                ngrok_token: str = "", ngrok_domain: str = ""):
+    """ngrok when a token is given (streams, fixed address); otherwise a Quick Tunnel."""
+    if (ngrok_token or "").strip():
+        tunnel = NgrokTunnel(ngrok_token, ngrok_domain or "")
+    else:
+        tunnel = QuickTunnel(download_cloudflared(work_dir), Path(work_dir) / "cloudflared.log")
+    tunnel.start(base_url, api_key, model_name)
+    return tunnel
 
 
 def register_worker(worker_url: str, secret: str, tunnel_url: str) -> None:

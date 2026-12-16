@@ -99,6 +99,64 @@ class TunnelTests(unittest.TestCase):
             tunnel.QuickTunnel("bin", "log").start("http://x", "  ", "m")
 
 
+class FallbackTests(unittest.TestCase):
+    cfg = {"model_name": "m", "port": 8000, "context_length": 16384, "context_fallback": 8192}
+
+    def run_start(self, failures):
+        seen = []
+
+        def fake_start(instance, timeout=360):
+            seen.append(instance.cfg["context_length"])
+            if len(seen) <= failures:
+                raise RuntimeError("out of memory")
+            return instance
+
+        with mock.patch.object(server.LlamaServer, "start", fake_start), \
+             mock.patch.object(server, "port_in_use", return_value=False):
+            server.start_with_fallback(self.cfg, "b", "m", "log")
+        return seen
+
+    def test_full_context_is_kept_when_it_works(self):
+        self.assertEqual(self.run_start(0), [16384])
+
+    def test_smaller_context_after_a_failed_start(self):
+        self.assertEqual(self.run_start(1), [16384, 8192])
+
+    def test_second_failure_is_reported(self):
+        with self.assertRaises(RuntimeError):
+            self.run_start(2)
+
+
+class NgrokTests(unittest.TestCase):
+    def fake_sdk(self):
+        sdk = mock.Mock()
+        sdk.forward.return_value.url.return_value = "https://x.ngrok-free.dev"
+        return sdk
+
+    def test_token_selects_ngrok_and_stop_disconnects(self):
+        sdk = self.fake_sdk()
+        with mock.patch.object(tunnel.NgrokTunnel, "_load", return_value=sdk), \
+             mock.patch.object(tunnel, "require_auth") as guard:
+            opened = tunnel.open_tunnel("http://local", "key", "m", "/tmp", ngrok_token="t")
+            self.assertEqual(guard.call_count, 2)  # local first, then the public address
+            sdk.forward.assert_called_once_with("http://local", authtoken="t")
+            opened.stop()
+            opened.stop()
+        sdk.disconnect.assert_called_once_with("https://x.ngrok-free.dev")
+
+    def test_failed_public_auth_check_closes_the_tunnel(self):
+        sdk = self.fake_sdk()
+        with mock.patch.object(tunnel.NgrokTunnel, "_load", return_value=sdk), \
+             mock.patch.object(tunnel, "require_auth", side_effect=[None, RuntimeError("open")]):
+            with self.assertRaises(RuntimeError):
+                tunnel.open_tunnel("http://local", "key", "m", "/tmp", ngrok_token="t")
+        sdk.disconnect.assert_called_once()
+
+    def test_no_key_means_no_ngrok_tunnel(self):
+        with self.assertRaises(RuntimeError):
+            tunnel.NgrokTunnel("t").start("http://local", "", "m")
+
+
 class RuntimeCacheTests(unittest.TestCase):
     def test_unhashed_legacy_runtime_is_not_executed(self):
         with tempfile.TemporaryDirectory() as tmp:
