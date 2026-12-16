@@ -71,26 +71,11 @@ class KaggleNotebookTests(unittest.TestCase):
             "".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"]
             for cell in self.data["cells"] if cell["cell_type"] == "code"
         ]
-        tunnel = next(source for source in sources if "CLOUDFLARED = Path(" in source)
-        self.assertIn('if not API_KEY or not str(API_KEY).strip():', tunnel)
-        self.assertIn('"--url", BASE_URL', tunnel)
-        self.assertIn('"--protocol", "http2"', tunnel)
-        self.assertIn('candidate_url + "/v1/models"', tunnel)
-        self.assertIn('headers=auth_headers', tunnel)
-        self.assertIn('unauthenticated_local.status_code != 401', tunnel)
-        self.assertIn('unauthenticated_remote.status_code != 401', tunnel)
-        server_cell = next(
-            "".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"]
-            for cell in self.data["cells"]
-            if "SERVER_PROC = subprocess.Popen(args" in
-            ("".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"])
-        )
-        self.assertIn('args += ["--api-key-file", str(API_KEY_FILE)]', server_cell)
-        self.assertIn('API_KEY_FILE.chmod(0o600)', server_cell)
-        self.assertIn('API_KEY_FILE.unlink(missing_ok=True)', server_cell)
-        self.assertNotIn('args += ["--api-key", API_KEY]', server_cell)
-        self.assertIn("def stop_tunnel():", tunnel)
-        self.assertIn("_BASE_STOP_SERVER = stop_server", tunnel)
+        tunnel = next(source for source in sources if "download_cloudflared(" in source)
+        self.assertIn("TUNNEL.start(BASE_URL, LLAMA.api_key", tunnel)
+        self.assertIn("LLAMA.on_stop.append(TUNNEL.stop)", tunnel)
+        # A missing Worker secret must not take down a working tunnel.
+        self.assertNotIn("raise RuntimeError(\"TUNNEL_UPDATE_SECRET", tunnel)
         self.assertNotIn("print(API_KEY)", tunnel)
         self.assertNotIn("print(str(API_KEY))", tunnel)
 
@@ -100,7 +85,7 @@ class KaggleNotebookTests(unittest.TestCase):
                            if "API smoke test: BAŞLADI" in
                            ("".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"]))
         tunnel_index = next(i for i, cell in enumerate(cells)
-                            if "CLOUDFLARED = Path(" in
+                            if "download_cloudflared(" in
                             ("".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"]))
         shutdown_index = next(i for i, cell in enumerate(cells)
                               if "## 7. Dayandırma və saxlanma" in
@@ -115,8 +100,8 @@ class KaggleNotebookTests(unittest.TestCase):
         )
         self.assertIn("ru.verify_model", source)
         self.assertIn("ru.bin_backup_status", source)
-        self.assertIn("startup_deadline", source)
-        self.assertIn("SERVICE_TTL_SECONDS", source)
+        self.assertIn("LlamaServer(", source)
+        self.assertIn("LLAMA.stop_after(", source)
         self.assertIn("HF_RESOLVED_REVISION", source)
         self.assertIn("stage_runtime", source)
         self.assertIn("TOTAL_FREE_MIB", source)
@@ -126,7 +111,7 @@ class KaggleNotebookTests(unittest.TestCase):
         self.assertIn("ldconfig", source)
         self.assertIn("libcuda.so.1", source)
         self.assertIn("driver_dirs", source)
-        self.assertIn("stop_server()", source)
+        self.assertIn("LLAMA.stop()", source)
         self.assertNotIn("CUDA_VISIBLE_DEVICES'] = '0'", source)
         self.assertNotIn("DRIVE_FILE_ID", source)
         self.assertNotIn("temp_model.unlink", source)

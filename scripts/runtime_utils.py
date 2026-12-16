@@ -18,7 +18,6 @@ REQUIRED_BIN_FILES = [
     "libggml-cpu.so.1", "libggml-cuda.so.1",
 ]
 BUILD_INFO_NAME = "build-info.json"
-LEGACY_ARCH = "75"
 
 
 def query_gpus() -> list[dict[str, str]]:
@@ -132,16 +131,12 @@ def bin_backup_status(bin_dir: str | Path, expected_arch: str,
 
 def find_runtime_backup(drive_root: str | Path, arch: str,
                         expected_commit: str) -> tuple[Path | None, str]:
-    root = Path(drive_root)
-    current = root / "bin" / f"sm{arch}"
-    ok, reason = bin_backup_status(current, arch, expected_commit)
+    """Only a runtime whose commit and file hashes are recorded may be executed."""
+    current = Path(drive_root) / "bin" / f"sm{arch}"
+    ok, reason = bin_backup_status(current, arch, expected_commit, require_hashes=True)
     if ok:
         return current, reason
-    legacy = root / "bin"
-    if arch == LEGACY_ARCH and all((legacy / n).is_file() and _is_elf(legacy / n)
-                                   for n in REQUIRED_BIN_FILES):
-        return legacy, "legacy sm_75 runtime accepted without commit/hash manifest"
-    return None, f"no valid runtime: sm{arch} -> {reason}; legacy bin/ -> not usable"
+    return None, f"no valid runtime: sm{arch} -> {reason}"
 
 
 def ensure_executables(directory: str | Path) -> list[str]:

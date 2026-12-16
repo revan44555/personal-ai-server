@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="az">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Şəxsi AI</title>
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--text:#1b1c1e;--muted:#6b6f76;--line:#e3e3df;--accent:#2f6f5e;--on:#fff;--me:#e8efec;--bad:#b3403a}
+@media (prefers-color-scheme:dark){:root{--bg:#141517;--card:#1d1f22;--text:#ececec;--muted:#9a9fa7;--line:#2e3136;--accent:#63b59c;--on:#0e1513;--me:#22302c;--bad:#ef8c85}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;flex-direction:column;height:100dvh}
+button,input,textarea,select{font:inherit;color:inherit}
+button{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px;cursor:pointer;min-height:40px}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header,footer,main>div{width:100%;max-width:760px;margin:0 auto;padding-inline:16px}
+header{display:flex;align-items:center;gap:8px;padding-block:10px}
+#dot{width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none}
+#dot.ok{background:var(--accent)}#dot.bad{background:var(--bad)}
+#state{color:var(--muted);font-size:14px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+main{flex:1;overflow-y:auto}
+.empty{color:var(--muted);text-align:center;margin-top:22vh}
+.msg{margin:14px 0;overflow-wrap:anywhere}
+.msg .body{white-space:pre-wrap}
+.msg.user{display:flex;justify-content:flex-end}
+.msg.user .body{background:var(--me);border-radius:16px;padding:10px 14px;max-width:85%}
+.msg pre{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;overflow-x:auto;white-space:pre;font-size:14px;margin:8px 0}
+.msg code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}
+.meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;color:var(--muted);font-size:13px;margin-top:4px}
+.meta button,pre+button{font-size:13px;min-height:30px;padding:2px 10px}
+.error{color:var(--bad)}
+footer{padding-block:8px calc(12px + env(safe-area-inset-bottom))}
+form.send{display:flex;gap:8px;align-items:flex-end}
+textarea{width:100%;resize:none;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px}
+#input{max-height:180px}
+dialog{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:16px;padding:18px;width:min(460px,calc(100% - 24px));max-height:85dvh}
+dialog::backdrop{background:#0007}
+dialog h2{font-size:18px;margin:0 0 12px}
+label{display:block;font-size:14px;color:var(--muted);margin:12px 0 4px}
+label.check{display:flex;gap:8px;align-items:center}
+input[type=password],input[type=number]{width:100%;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.row{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+#chats{list-style:none;padding:0;margin:0}
+#chats li{display:flex;gap:6px;margin:6px 0}
+#chats li button:first-child{flex:1;min-width:0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#chats li.on button:first-child{border-color:var(--accent)}
+@media (max-width:460px){header button{padding:6px 9px;font-size:14px}}
+</style>
+</head>
+<body>
+<header>
+  <span id="dot" aria-hidden="true"></span><span id="state" role="status">Yoxlanılır…</span>
+  <button id="history-btn">Söhbətlər</button>
+  <button id="new-btn">Yeni</button>
+  <button id="settings-btn">Ayarlar</button>
+</header>
+<main id="scroll"><div id="log"></div></main>
+<footer>
+  <form class="send" id="form">
+    <textarea id="input" rows="1" placeholder="Mesaj yaz…" aria-label="Mesaj"></textarea>
+    <button class="primary" id="send">Göndər</button>
+  </form>
+</footer>
+
+<dialog id="settings">
+  <h2>Ayarlar</h2>
+  <label for="key">API açarı (LLAMA_API_KEY)</label>
+  <input id="key" type="password" autocomplete="off">
+  <label class="check"><input id="remember" type="checkbox"> Açarı bu cihazda yadda saxla</label>
+  <label for="system">Sistem təlimatı</label>
+  <textarea id="system" rows="3"></textarea>
+  <label for="temp">Temperatur (0–2)</label>
+  <input id="temp" type="number" min="0" max="2" step="0.1">
+  <label for="max">Maksimum cavab uzunluğu (token)</label>
+  <input id="max" type="number" min="16" max="4096" step="16">
+  <label class="check"><input id="stream" type="checkbox"> Cavabı yazıldıqca göstər (Quick Tunnel-də işləmir)</label>
+  <div class="row"><button id="cancel-settings">Bağla</button><button class="primary" id="save-settings">Saxla</button></div>
+</dialog>
+
+<dialog id="history">
+  <h2>Söhbətlər</h2>
+  <ul id="chats"></ul>
+  <div class="row"><button id="export-btn">Cari söhbəti endir</button><button class="primary" id="close-history">Bağla</button></div>
+</dialog>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const store = {
+  get(area, key) { try { return JSON.parse(window[area].getItem(key)); } catch { return null; } },
+  set(area, key, value) { try { window[area].setItem(key, JSON.stringify(value)); } catch {} },
+  del(area, key) { try { window[area].removeItem(key); } catch {} }
+};
+const local = ["localhost", "127.0.0.1"].includes(location.hostname);
+const settings = Object.assign({system: "", temp: 0.7, max: 1024, stream: local, remember: false},
+                               store.get("localStorage", "pa_settings") || {});
+let apiKey = store.get("localStorage", "pa_key") || store.get("sessionStorage", "pa_key") || "";
+let chats = store.get("localStorage", "pa_chats") || [];
+let current = chats[0] || newChat();
+let controller = null;
+let model = "local";
+
+function newChat() {
+  const chat = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: "Yeni söhbət", messages: []};
+  chats.unshift(chat);
+  return chat;
+}
+function save() { store.set("localStorage", "pa_chats", chats.filter(c => c.messages.length).slice(0, 50)); }
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function button(text, onClick) {
+  const b = el("button", "", text);
+  b.type = "button";
+  b.addEventListener("click", onClick);
+  return b;
+}
+function copy(text, b) {
+  navigator.clipboard.writeText(text).then(() => { const t = b.textContent; b.textContent = "Kopyalandı"; setTimeout(() => b.textContent = t, 1200); });
+}
+
+/* Model output is untrusted: it only ever reaches the page through textContent. */
+function renderText(target, text) {
+  target.textContent = "";
+  text.split("```").forEach((part, i) => {
+    if (i % 2) {
+      const code = part.replace(/^[\w+#.-]*\n/, "").replace(/\n$/, "");
+      const pre = el("pre");
+      pre.append(el("code", "", code));
+      const b = button("Kodu kopyala", () => copy(code, b));
+      target.append(pre, b);
+    } else {
+      part.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).forEach(piece => {
+        if (/^`.+`$/.test(piece)) target.append(el("code", "", piece.slice(1, -1)));
+        else if (/^\*\*.+\*\*$/.test(piece)) target.append(el("strong", "", piece.slice(2, -2)));
+        else if (piece) target.append(piece);
+      });
+    }
+  });
+}
+
+function render() {
+  const log = $("log");
+  log.textContent = "";
+  if (!current.messages.length) log.append(el("p", "empty", "Nə haqqında danışaq?"));
+  current.messages.forEach((m, i) => {
+    const box = el("div", "msg " + m.role);
+    const body = el("div", "body");
+    if (m.role === "user") body.textContent = m.content; else renderText(body, m.content);
+    box.append(body);
+    if (m.role === "assistant" && !(controller && i === current.messages.length - 1)) {
+      const meta = el("div", "meta");
+      if (m.note) meta.append(el("span", m.failed ? "error" : "", m.note));
+      const c = button("Kopyala", () => copy(m.content, c));
+      if (m.content) meta.append(c);
+      if (i === current.messages.length - 1) meta.append(button("Yenidən", retry));
+      box.append(meta);
+    }
+    log.append(box);
+  });
+}
+function toBottom(force) {
+  const s = $("scroll");
+  if (force || s.scrollHeight - s.scrollTop - s.clientHeight < 120) s.scrollTop = s.scrollHeight;
+}
+function headers() {
+  const h = {"Content-Type": "application/json"};
+  if (apiKey) h.Authorization = "Bearer " + apiKey;
+  return h;
+}
+
+async function checkState() {
+  const show = (cls, text) => { $("dot").className = cls; $("state").textContent = text; };
+  try {
+    const health = await fetch("/health");
+    if (!health.ok) return show("", "Model yüklənir…");
+    const res = await fetch("/v1/models", {headers: headers()});
+    if (res.status === 401) return show("bad", "API açarı lazımdır (Ayarlar)");
+    if (!res.ok) return show("bad", "Server xətası " + res.status);
+    model = (await res.json()).data?.[0]?.id || model;
+    show("ok", model);
+  } catch { show("bad", "Serverlə əlaqə yoxdur"); }
+}
+
+async function ask(history, onText, signal) {
+  const messages = history.map(m => ({role: m.role, content: m.content}));
+  if (settings.system.trim()) messages.unshift({role: "system", content: settings.system.trim()});
+  const res = await fetch("/v1/chat/completions", {
+    method: "POST", headers: headers(), signal,
+    body: JSON.stringify({model, messages, temperature: settings.temp, max_tokens: settings.max, stream: settings.stream})
+  });
+  if (!res.ok) {
+    const info = (await res.json().catch(() => ({}))).error || {};
+    const error = new Error(res.status === 401 ? "API açarı yanlışdır və ya yoxdur." : info.message || "Server xətası " + res.status);
+    error.tooLong = info.type === "exceed_context_size_error";
+    throw error;
+  }
+  if (!(res.headers.get("content-type") || "").includes("text/event-stream")) {
+    const choice = (await res.json()).choices?.[0];
+    onText(choice?.message?.content || "");
+    return choice?.finish_reason;
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "", finish = null;
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, {stream: true});
+    const lines = buffer.split("\n");
+    buffer = lines.pop();
+    for (const line of lines) {
+      if (!line.startsWith("data:")) continue;
+      const data = line.slice(5).trim();
+      if (data === "[DONE]") continue;
+      const json = JSON.parse(data);
+      if (json.error) throw new Error(json.error.message || "Server xətası");
+      const choice = json.choices?.[0];
+      if (choice?.delta?.content) onText(choice.delta.content);
+      if (choice?.finish_reason) finish = choice.finish_reason;
+    }
+  }
+  return finish;
+}
+
+async function generate() {
+  const chat = current;
+  const history = chat.messages.filter(m => !m.failed);
+  const reply = {role: "assistant", content: ""};
+  chat.messages.push(reply);
+  controller = new AbortController();
+  $("send").textContent = "Dayandır";
+  render(); toBottom(true);
+  const body = $("log").lastElementChild.querySelector(".body");
+  body.textContent = "…";
+  const started = performance.now();
+  let start = 0;
+  try {
+    for (;;) {
+      try {
+        const finish = await ask(history.slice(start), text => {
+          reply.content += text;
+          if (chat === current) { renderText(body, reply.content); toBottom(); }
+        }, controller.signal);
+        const notes = [((performance.now() - started) / 1000).toFixed(1) + " s"];
+        if (finish === "length") notes.push("uzunluq limitində kəsildi");
+        if (start) notes.push("yer açmaq üçün köhnə mesajlar göndərilmədi");
+        reply.note = notes.join(" · ");
+        break;
+      } catch (error) {
+        // Context full: drop the oldest exchange and try again.
+        const next = history.findIndex((m, i) => i > start && m.role === "user");
+        if (!error.tooLong || next < 0) throw error;
+        start = next;
+      }
+    }
+  } catch (error) {
+    if (error.name === "AbortError") reply.note = "Dayandırıldı";
+    else { reply.note = error.message; reply.failed = !reply.content; }
+  }
+  controller = null;
+  $("send").textContent = "Göndər";
+  save(); render(); toBottom();
+}
+
+function retry() {
+  if (controller) return;
+  current.messages.pop();
+  generate();
+}
+function send() {
+  const text = $("input").value.trim();
+  if (!text || controller) return;
+  // A question that never got an answer is replaced instead of being sent twice.
+  if (current.messages.at(-1)?.failed) current.messages.splice(-2);
+  if (!current.messages.length) current.title = text.slice(0, 60);
+  current.messages.push({role: "user", content: text});
+  $("input").value = ""; grow();
+  generate();
+}
+function grow() { const i = $("input"); i.style.height = "auto"; i.style.height = i.scrollHeight + 2 + "px"; }
+function open_(chat) { if (controller) controller.abort(); current = chat; render(); toBottom(true); }
+
+function listChats() {
+  const list = $("chats");
+  list.textContent = "";
+  chats.filter(c => c.messages.length).forEach(chat => {
+    const li = el("li", chat === current ? "on" : "");
+    li.append(button(chat.title, () => { open_(chat); $("history").close(); }),
+              button("Sil", () => {
+                if (!confirm("Bu söhbət silinsin?")) return;
+                chats = chats.filter(c => c !== chat);
+                if (chat === current) open_(chats[0] || newChat());
+                save(); listChats();
+              }));
+    list.append(li);
+  });
+  if (!list.children.length) list.append(el("li", "", "Hələ söhbət yoxdur."));
+}
+
+$("form").addEventListener("submit", e => { e.preventDefault(); if (controller) controller.abort(); else send(); });
+$("input").addEventListener("input", grow);
+$("input").addEventListener("keydown", e => {
+  const touch = matchMedia("(pointer: coarse)").matches;
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !touch) { e.preventDefault(); send(); }
+});
+$("new-btn").addEventListener("click", () => { open_(current.messages.length ? newChat() : current); $("input").focus(); });
+$("history-btn").addEventListener("click", () => { listChats(); $("history").showModal(); });
+$("close-history").addEventListener("click", () => $("history").close());
+$("export-btn").addEventListener("click", () => {
+  const text = current.messages.map(m => (m.role === "user" ? "## Sən\n\n" : "## AI\n\n") + m.content).join("\n\n");
+  const a = el("a");
+  a.href = URL.createObjectURL(new Blob([text], {type: "text/markdown"}));
+  a.download = "sohbet.md";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+$("settings-btn").addEventListener("click", () => {
+  $("key").value = apiKey; $("system").value = settings.system; $("temp").value = settings.temp;
+  $("max").value = settings.max; $("stream").checked = settings.stream; $("remember").checked = settings.remember;
+  $("settings").showModal();
+});
+$("cancel-settings").addEventListener("click", () => $("settings").close());
+$("save-settings").addEventListener("click", () => {
+  const clamp = (v, lo, hi, d) => v === "" || isNaN(v) ? d : Math.min(hi, Math.max(lo, Number(v)));
+  apiKey = $("key").value.trim();
+  Object.assign(settings, {system: $("system").value, temp: clamp($("temp").value, 0, 2, 0.7),
+    max: Math.round(clamp($("max").value, 16, 4096, 1024)), stream: $("stream").checked, remember: $("remember").checked});
+  store.set("localStorage", "pa_settings", settings);
+  store.del("localStorage", "pa_key"); store.del("sessionStorage", "pa_key");
+  store.set(settings.remember ? "localStorage" : "sessionStorage", "pa_key", apiKey);
+  $("settings").close();
+  checkState();
+});
+
+render(); toBottom(true); checkState();
+setInterval(checkState, 30000);
+</script>
+</body>
+</html>

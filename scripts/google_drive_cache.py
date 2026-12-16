@@ -97,11 +97,12 @@ class DriveCache:
 
     def _request(self, method: str, url: str, **kwargs):
         headers = dict(kwargs.pop("headers", {}))
+        timeout = kwargs.pop("timeout", 90)  # popped once, so the 401 retry keeps it
         headers["Authorization"] = "Bearer " + self._token()
-        response = self.session.request(method, url, headers=headers, timeout=kwargs.pop("timeout", 90), **kwargs)
+        response = self.session.request(method, url, headers=headers, timeout=timeout, **kwargs)
         if response.status_code == 401:
             headers["Authorization"] = "Bearer " + self._token(force=True)
-            response = self.session.request(method, url, headers=headers, timeout=kwargs.pop("timeout", 90), **kwargs)
+            response = self.session.request(method, url, headers=headers, timeout=timeout, **kwargs)
         return response
 
     @staticmethod
@@ -489,6 +490,7 @@ class DriveCache:
 
         chunk_size = 8 * 1024 * 1024  # multiple of 256 KiB
         offset = 0
+        stalled = 0  # attempts in a row that moved the offset no further
         started = time.monotonic()
         with source.open("rb") as handle:
             while offset < total:
@@ -502,43 +504,32 @@ class DriveCache:
                                  "Content-Range": f"bytes {offset}-{end}/{total}"},
                         timeout=180,
                     )
+                    if response.status_code >= 500 or response.status_code == 429:
+                        response = self._upload_status(session_url, total)
                 except requests.RequestException:
-                    status = self.session.put(
-                        session_url, headers={"Content-Range": f"bytes */{total}"},
-                        timeout=60,
-                    )
-                    if status.status_code == 308:
-                        received = status.headers.get("Range", "")
-                        offset = int(received.rsplit("-", 1)[1]) + 1 if received else 0
-                        continue
-                    if status.ok:
-                        _write_progress(f"Drive upload {name}", total, total, started)
-                        _finish_progress()
-                        return status.json()
-                    raise DriveCacheError(f"Could not resume Drive upload ({status.status_code}).")
-                if response.status_code == 308:
-                    received = response.headers.get("Range", "")
-                    offset = int(received.rsplit("-", 1)[1]) + 1 if received else 0
-                    _write_progress(f"Drive upload {name}", offset, total, started)
-                elif response.status_code in (200, 201):
+                    try:
+                        response = self._upload_status(session_url, total)
+                    except requests.RequestException:
+                        response = None
+                if response is not None and response.status_code in (200, 201):
                     _write_progress(f"Drive upload {name}", total, total, started)
                     _finish_progress()
                     return response.json()
-                elif response.status_code >= 500:
-                    status = self.session.put(
-                        session_url, headers={"Content-Range": f"bytes */{total}"},
-                        timeout=60,
-                    )
-                    if status.status_code == 308:
-                        received = status.headers.get("Range", "")
-                        offset = int(received.rsplit("-", 1)[1]) + 1 if received else 0
-                    elif status.status_code in (200, 201):
-                        _write_progress(f"Drive upload {name}", total, total, started)
-                        _finish_progress()
-                        return status.json()
-                    else:
-                        raise DriveCacheError(f"Could not resume Drive upload after HTTP {response.status_code} ({status.status_code}).")
-                else:
+                previous = offset
+                if response is not None and response.status_code == 308:
+                    received = response.headers.get("Range", "")
+                    offset = int(received.rsplit("-", 1)[1]) + 1 if received else 0
+                    _write_progress(f"Drive upload {name}", offset, total, started)
+                elif response is not None and response.status_code < 500 and response.status_code != 429:
                     raise DriveCacheError(f"Drive upload failed ({response.status_code}): {response.text[:1000]}")
-                _write_progress(f"Drive upload {name}", offset, total, started)
+                stalled = 0 if offset > previous else stalled + 1
+                if stalled >= 5:
+                    raise DriveCacheError(f"Drive upload made no progress after {stalled} attempts: {name}")
+                if stalled:
+                    time.sleep(min(2 ** stalled, 16))
         raise DriveCacheError(f"Drive upload ended without a completion response for {name}.")
+
+    def _upload_status(self, session_url: str, total: int):
+        """Ask Drive how many bytes of a resumable upload it already holds."""
+        return self.session.put(session_url, headers={"Content-Range": f"bytes */{total}"},
+                                timeout=60)

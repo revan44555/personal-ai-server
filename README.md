@@ -2,7 +2,13 @@
 
 A reproducible local OpenAI-compatible inference API for Gemma 4 E4B IT, powered by llama.cpp. The repository provides separate launchers for Kaggle and Google Colab.
 
-**Scope:** model runtime and API only. No coding agent, APK analyzer, or application pipeline.
+**Scope:** model runtime, API and a small chat page. No coding agent, APK analyzer, or application pipeline.
+
+## Chat page
+
+Open the server address in a browser (`http://127.0.0.1:8000`, or the tunnel URL). `web/index.html` is a single file with no dependencies: saved conversations, system prompt, temperature and length settings, copy, regenerate, stop and Markdown export. Enter `LLAMA_API_KEY` once under **Ayarlar**; it is kept for the browser tab unless you choose to remember it. Conversations are stored in that browser only. When the 4,096-token context fills up, the oldest exchanges are left out of the request.
+
+The page itself loads without a key; every `/v1/` request still needs it.
 
 ## Supported launchers
 
@@ -53,10 +59,12 @@ All shared model and build settings live in config/model-config.json.
 | expected_sha256 | Optional pinned 64-character SHA-256; recommended for immutable deployments |
 | min_model_bytes | Rejects implausibly small or truncated model files |
 | context_length, port | llama-server context and local API port |
+| service_ttl_minutes | How long the Kaggle API runs after it becomes healthy |
+| worker_url | Optional Cloudflare Worker that receives the tunnel URL |
 | llama_cpp_repo, llama_cpp_commit | Exact llama.cpp source and commit |
 | repo_ref | Repository ref used by the Colab launcher |
 
-The Kaggle launcher resolves hf_revision (including main) to a concrete Hugging Face commit before download and stores that resolved SHA in model-source.json. For strict repeatability across different runs, set hf_revision to a full commit SHA and set expected_sha256 to the verified file digest.
+The Kaggle launcher resolves hf_revision (including main) to a concrete Hugging Face commit before download and stores that resolved SHA in model-source.json. The committed config pins both hf_revision and expected_sha256; update them together when you change the model.
 
 ## API
 
@@ -79,9 +87,9 @@ Omit the Authorization header when LLAMA_API_KEY is unset. In Kaggle, create a N
 
 ### Temporary Kaggle HTTPS access
 
-After the Kaggle launcher completes its API smoke test, run the **Cloudflare Quick Tunnel** cell (section 6). Before starting it, create a Kaggle Notebook Secret named `LLAMA_API_KEY`; the tunnel cell refuses to start without it and verifies `/v1/models` through the generated HTTPS URL using that key. The key is never printed or passed to the `cloudflared` process.
+After the Kaggle launcher completes its API smoke test, run the **Cloudflare Quick Tunnel** cell (section 6). `TUNNEL_UPDATE_SECRET` is optional and only used to register the URL with the Worker in `worker_url`. Before starting it, create a Kaggle Notebook Secret named `LLAMA_API_KEY`; the tunnel cell refuses to start without it and verifies `/v1/models` through the generated HTTPS URL using that key. The key is never printed or passed to the `cloudflared` process.
 
-The launcher downloads the official Cloudflare `cloudflared` Linux binary for the detected architecture and starts a temporary Quick Tunnel to `http://127.0.0.1:8000`. The generated `https://*.trycloudflare.com` hostname changes between sessions and works only while the Kaggle session and tunnel process remain active. The existing 55-minute API TTL also shuts down the tunnel. Quick Tunnels are for development/testing, not production; anyone who knows the URL can reach the public edge, so keep API authentication enabled and do not publish the URL or API key. Quick Tunnels do not support Server-Sent Events (SSE) and have a 200 in-flight request limit; use non-streaming chat requests (`stream: false`) for this temporary route. See [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
+The launcher downloads a pinned release of the official Cloudflare `cloudflared` binary, verifies its SHA-256 (`scripts/tunnel.py`) and starts a temporary Quick Tunnel to `http://127.0.0.1:8000`. The generated `https://*.trycloudflare.com` hostname changes between sessions and works only while the Kaggle session and tunnel process remain active. The existing 55-minute API TTL also shuts down the tunnel. Quick Tunnels are for development/testing, not production; anyone who knows the URL can reach the public edge, so keep API authentication enabled and do not publish the URL or API key. Quick Tunnels do not support Server-Sent Events (SSE) and have a 200 in-flight request limit; use non-streaming chat requests (`stream: false`) for this temporary route. See [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
 
 ## CUDA build
 
