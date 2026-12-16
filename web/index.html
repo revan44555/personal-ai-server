@@ -49,6 +49,13 @@ input[type=password],input[type=number]{width:100%;background:var(--card);border
 #chats li button:first-child{flex:1;min-width:0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #chats li.on button:first-child{border-color:var(--accent)}
 @media (max-width:460px){header button{padding:6px 9px;font-size:14px}}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 2px}
+.chips:not(:empty){margin-bottom:8px}
+.chips button,.chip{font-size:13px;min-height:32px;padding:4px 12px;border-radius:16px;white-space:nowrap}
+.chips button[aria-pressed=true]{background:var(--me);border-color:var(--accent)}
+.chip{border:1px solid var(--line);background:var(--card);display:inline-block}
+.msg .chip{margin:0 4px 4px 0}
+.msg.user .body{white-space:pre-wrap}
 </style>
 </head>
 <body>
@@ -60,7 +67,11 @@ input[type=password],input[type=number]{width:100%;background:var(--card);border
 </header>
 <main id="scroll"><div id="log"></div></main>
 <footer>
+  <div class="chips" id="roles" role="group" aria-label="Rol"></div>
+  <div class="chips" id="attached"></div>
   <form class="send" id="form">
+    <input id="file" type="file" multiple hidden>
+    <button type="button" id="attach" title="Mətn faylı əlavə et" aria-label="Mətn faylı əlavə et">+</button>
     <textarea id="input" rows="1" placeholder="Mesaj yaz…" aria-label="Mesaj"></textarea>
     <button class="primary" id="send">Göndər</button>
   </form>
@@ -76,7 +87,7 @@ input[type=password],input[type=number]{width:100%;background:var(--card);border
   <label for="temp">Temperatur (0–2)</label>
   <input id="temp" type="number" min="0" max="2" step="0.1">
   <label for="max">Maksimum cavab uzunluğu (token)</label>
-  <input id="max" type="number" min="16" max="4096" step="16">
+  <input id="max" type="number" min="16" max="8192" step="16">
   <label class="check"><input id="stream" type="checkbox"> Cavabı yazıldıqca göstər (Quick Tunnel-də işləmir)</label>
   <div class="row"><button id="cancel-settings">Bağla</button><button class="primary" id="save-settings">Saxla</button></div>
 </dialog>
@@ -102,6 +113,15 @@ let apiKey = store.get("localStorage", "pa_key") || store.get("sessionStorage", 
 let chats = store.get("localStorage", "pa_chats") || [];
 let current = chats[0] || newChat();
 let controller = null;
+let pending = [];   // files waiting to be sent
+/* About 8192 tokens of context; leaves room for the question and the answer. */
+const FILE_LIMIT = 16000;
+const ROLES = {
+  general: ["Ümumi", ""],
+  translator: ["Tərcüməçi", "Sən tərcüməçisən. Verilən mətni tərcümə et: Azərbaycan dilindədirsə ingiliscəyə, başqa dildədirsə Azərbaycan dilinə. İstifadəçi dil göstərərsə, ona əməl et. Yalnız tərcüməni yaz."],
+  coder: ["Kod köməkçisi", "Sən təcrübəli proqramçısan. Əvvəlcə problemi qısa izah et, sonra işlək kodu kod blokunda ver. Əmin olmadığın yeri açıq de."],
+  summary: ["Xülasəçi", "Verilən mətnin əsas fikirlərini qısa maddələrlə yaz. Mətndə olmayan heç nə əlavə etmə."]
+};
 let model = "local";
 
 function newChat() {
@@ -146,14 +166,55 @@ function renderText(target, text) {
   });
 }
 
+/* What the model sees: the question followed by each file between clear markers. */
+function content(m) {
+  const files = (m.files || []).map(f => `--- Fayl: ${f.name} ---\n${f.text}\n--- ${f.name} sonu ---`);
+  return [m.content, ...files].filter(Boolean).join("\n\n");
+}
+function renderRoles() {
+  const bar = $("roles");
+  bar.textContent = "";
+  Object.entries(ROLES).forEach(([id, [name]]) => {
+    const b = button(name, () => { current.role = id; save(); renderRoles(); });
+    b.setAttribute("aria-pressed", String((current.role || "general") === id));
+    bar.append(b);
+  });
+}
+function renderAttached() {
+  const bar = $("attached");
+  bar.textContent = "";
+  pending.forEach((f, i) => {
+    const b = button(f.name + " ✕", () => { pending.splice(i, 1); renderAttached(); });
+    b.setAttribute("aria-label", f.name + " faylını çıxar");
+    bar.append(b);
+  });
+}
+function warn(text) { $("state").textContent = text; $("dot").className = "bad"; }
+async function addFiles(list) {
+  for (const file of list) {
+    const size = pending.reduce((n, f) => n + f.text.length, 0);
+    if (file.size > FILE_LIMIT * 4) { warn(file.name + " çox böyükdür"); continue; }
+    const text = await file.text();
+    if (/[\u0000\uFFFD]/.test(text)) warn(file.name + " mətn faylı deyil");
+    else if (size + text.length > FILE_LIMIT) warn(file.name + " sığmır (limit " + FILE_LIMIT + " simvol)");
+    else pending.push({name: file.name.slice(0, 80), text});
+  }
+  renderAttached();
+}
+
 function render() {
   const log = $("log");
   log.textContent = "";
+  renderRoles();
   if (!current.messages.length) log.append(el("p", "empty", "Nə haqqında danışaq?"));
   current.messages.forEach((m, i) => {
     const box = el("div", "msg " + m.role);
     const body = el("div", "body");
-    if (m.role === "user") body.textContent = m.content; else renderText(body, m.content);
+    if (m.role === "user") {
+      (m.files || []).forEach(f => body.append(el("span", "chip", f.name)));
+      if (m.files?.length && m.content) body.append(el("br"));
+      body.append(m.content);
+    } else renderText(body, m.content);
     box.append(body);
     if (m.role === "assistant" && !(controller && i === current.messages.length - 1)) {
       const meta = el("div", "meta");
@@ -189,9 +250,10 @@ async function checkState() {
   } catch { show("bad", "Serverlə əlaqə yoxdur"); }
 }
 
-async function ask(history, onText, signal) {
-  const messages = history.map(m => ({role: m.role, content: m.content}));
-  if (settings.system.trim()) messages.unshift({role: "system", content: settings.system.trim()});
+async function ask(history, role, onText, signal) {
+  const messages = history.map(m => ({role: m.role, content: content(m)}));
+  const system = [ROLES[role]?.[1], settings.system.trim()].filter(Boolean).join("\n\n");
+  if (system) messages.unshift({role: "system", content: system});
   const res = await fetch("/v1/chat/completions", {
     method: "POST", headers: headers(), signal,
     body: JSON.stringify({model, messages, temperature: settings.temp, max_tokens: settings.max, stream: settings.stream})
@@ -245,7 +307,7 @@ async function generate() {
   try {
     for (;;) {
       try {
-        const finish = await ask(history.slice(start), text => {
+        const finish = await ask(history.slice(start), chat.role, text => {
           reply.content += text;
           if (chat === current) { renderText(body, reply.content); toBottom(); }
         }, controller.signal);
@@ -257,7 +319,8 @@ async function generate() {
       } catch (error) {
         // Context full: drop the oldest exchange and try again.
         const next = history.findIndex((m, i) => i > start && m.role === "user");
-        if (!error.tooLong || next < 0) throw error;
+        if (!error.tooLong) throw error;
+        if (next < 0) throw new Error("Mesaj konteksə sığmır. Daha qısa mətn və ya kiçik fayl göndər.");
         start = next;
       }
     }
@@ -277,11 +340,12 @@ function retry() {
 }
 function send() {
   const text = $("input").value.trim();
-  if (!text || controller) return;
+  if ((!text && !pending.length) || controller) return;
   // A question that never got an answer is replaced instead of being sent twice.
   if (current.messages.at(-1)?.failed) current.messages.splice(-2);
-  if (!current.messages.length) current.title = text.slice(0, 60);
-  current.messages.push({role: "user", content: text});
+  if (!current.messages.length) current.title = (text || pending[0].name).slice(0, 60);
+  current.messages.push({role: "user", content: text, files: pending});
+  pending = []; renderAttached();
   $("input").value = ""; grow();
   generate();
 }
@@ -311,11 +375,13 @@ $("input").addEventListener("keydown", e => {
   const touch = matchMedia("(pointer: coarse)").matches;
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !touch) { e.preventDefault(); send(); }
 });
+$("attach").addEventListener("click", () => $("file").click());
+$("file").addEventListener("change", async e => { await addFiles([...e.target.files]); e.target.value = ""; });
 $("new-btn").addEventListener("click", () => { open_(current.messages.length ? newChat() : current); $("input").focus(); });
 $("history-btn").addEventListener("click", () => { listChats(); $("history").showModal(); });
 $("close-history").addEventListener("click", () => $("history").close());
 $("export-btn").addEventListener("click", () => {
-  const text = current.messages.map(m => (m.role === "user" ? "## Sən\n\n" : "## AI\n\n") + m.content).join("\n\n");
+  const text = current.messages.map(m => (m.role === "user" ? "## Sən\n\n" : "## AI\n\n") + content(m)).join("\n\n");
   const a = el("a");
   a.href = URL.createObjectURL(new Blob([text], {type: "text/markdown"}));
   a.download = "sohbet.md";
@@ -332,7 +398,7 @@ $("save-settings").addEventListener("click", () => {
   const clamp = (v, lo, hi, d) => v === "" || isNaN(v) ? d : Math.min(hi, Math.max(lo, Number(v)));
   apiKey = $("key").value.trim();
   Object.assign(settings, {system: $("system").value, temp: clamp($("temp").value, 0, 2, 0.7),
-    max: Math.round(clamp($("max").value, 16, 4096, 1024)), stream: $("stream").checked, remember: $("remember").checked});
+    max: Math.round(clamp($("max").value, 16, 8192, 1024)), stream: $("stream").checked, remember: $("remember").checked});
   store.set("localStorage", "pa_settings", settings);
   store.del("localStorage", "pa_key"); store.del("sessionStorage", "pa_key");
   store.set(settings.remember ? "localStorage" : "sessionStorage", "pa_key", apiKey);

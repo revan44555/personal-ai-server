@@ -6,7 +6,7 @@ A reproducible local OpenAI-compatible inference API for Gemma 4 E4B IT, powered
 
 ## Chat page
 
-Open the server address in a browser (`http://127.0.0.1:8000`, or the tunnel URL). `web/index.html` is a single file with no dependencies: saved conversations, system prompt, temperature and length settings, copy, regenerate, stop and Markdown export. Enter `LLAMA_API_KEY` once under **Ayarlar**; it is kept for the browser tab unless you choose to remember it. Conversations are stored in that browser only. When the 4,096-token context fills up, the oldest exchanges are left out of the request.
+Open the server address in a browser (`http://127.0.0.1:8000`, or the tunnel URL). `web/index.html` is a single file with no dependencies: saved conversations, system prompt, temperature and length settings, copy, regenerate, stop and Markdown export. Enter `LLAMA_API_KEY` once under **Ayarlar**; it is kept for the browser tab unless you choose to remember it. Conversations are stored in that browser only. Pick a role (general, translator, code helper, summarizer) above the input, and use **+** to attach text files (16,000 characters in total). When the 8,192-token context fills up, the oldest exchanges are left out of the request.
 
 The page itself loads without a key; every `/v1/` request still needs it.
 
@@ -19,7 +19,7 @@ The page itself loads without a key; every `/v1/` request still needs it.
 
 - Model: gemma-4-E4B-it-Q4_K_M.gguf (about 4.98 GB decimal / 4.64 GiB)
 - Model source: Xylolabs/gemma-4-E4B-it-GGUF
-- Baseline context: 4,096 tokens; one parallel slot
+- Baseline context: 8,192 tokens (lower `context_length` to 4096 if the server runs out of GPU memory); one parallel slot
 - llama.cpp: full commit SHA in config/model-config.json
 - API bind: 127.0.0.1:8000
 
