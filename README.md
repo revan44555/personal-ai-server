@@ -20,6 +20,7 @@ Gemma 4 E4B modelini ücretsiz bir **Kaggle** (veya Google Colab) GPU'sunda çal
    | `NGROK_DOMAIN` | Hayır | ngrok hesabının sana verdiği sabit alan adı. |
 
 4. Hücreleri sırayla çalıştır. İlk sefer uzun sürer (model iner, sunucu derlenir).
+   Test hücresi **araç kullanımı**, **hız** ve **GPU belleği** raporu verir; son hücre de bağlantı için gereken her şeyi tek bir kartta yazar (anahtar hariç).
 5. Son adımda çıkan adresi tarayıcıda aç → **Ayarlar** → `LLAMA_API_KEY` değerini yaz.
 
 > ⏱ Sunucu 55 dakika sonra kendiliğinden kapanır (`service_ttl_minutes`). İşin bitince Kaggle'da **Stop Session**'a bas.
@@ -38,6 +39,7 @@ Gemma 4 E4B modelini ücretsiz bir **Kaggle** (veya Google Colab) GPU'sunda çal
 | Base URL | `https://SENIN-ADRESIN/v1` |
 | API anahtarı | `LLAMA_API_KEY` |
 | Model | `gemma-4-E4B-it` |
+| API protokolü | **OpenAI Chat Completions** |
 
 ```bash
 curl https://SENIN-ADRESIN/v1/chat/completions \
