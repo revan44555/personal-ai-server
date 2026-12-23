@@ -239,6 +239,24 @@ def create_gateway_app(
                             "Cache-Control": "no-store",
                         },
                     )
+            if credential_store is not None:
+                category = (
+                    "inference" if is_api else
+                    "tools" if is_tool else
+                    "rag" if is_rag else
+                    "skills" if is_skills else
+                    "monitoring"
+                )
+                try:
+                    await asyncio.to_thread(
+                        credential_store.record_usage, tenant_id, category,
+                    )
+                except Exception as exc:
+                    raise web.HTTPServiceUnavailable(
+                        text='{"error":"tenant usage accounting unavailable"}',
+                        content_type="application/json",
+                        headers={"Cache-Control": "no-store"},
+                    ) from exc
         return await handler(request)
 
     async def proxy(request: web.Request) -> web.StreamResponse:
