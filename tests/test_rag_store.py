@@ -211,6 +211,21 @@ class RAGStoreTests(unittest.TestCase):
             connection.close()
 
             migrated = RAGStore(database, embedder=HashEmbedder())
+            backups = list(Path(directory).glob(
+                "old.sqlite3.pre-tenant-migration-*.sqlite3"
+            ))
+            self.assertEqual(len(backups), 1)
+            self.assertEqual(
+                __import__("stat").S_IMODE(backups[0].stat().st_mode), 0o600,
+            )
+            with sqlite3.connect(backups[0]) as backup:
+                self.assertEqual(
+                    backup.execute("SELECT COUNT(*) FROM documents").fetchone()[0], 1,
+                )
+                self.assertNotIn(
+                    "tenant_id",
+                    {row[1] for row in backup.execute("PRAGMA table_info(documents)")},
+                )
             self.assertEqual(migrated.list_documents()[0]["id"], "c" * 32)
             self.assertEqual(migrated.list_documents(tenant_id="new-tenant"), [])
             with migrated._connection() as connection:
