@@ -239,3 +239,21 @@ For small deployments, `TENANT_API_KEYS_JSON` remains supported as a JSON object
 Do not commit this value, place it in notebook output, or log it. Kaggle and Colab launchers can read it from a secret with the same name. Keep `LLAMA_API_KEY` configured separately: it remains the upstream llama-server credential and gateway rate-limit HMAC key, but is not accepted as a client credential in tenant mode.
 
 Do not set `TENANT_API_KEYS_JSON` together with `TENANT_CREDENTIAL_DB_PATH`. Both tenant modes scope RAG document operations and Skills storage; existing RAG rows remain under the `legacy` tenant and are not automatically shared. Without either tenant mode, the existing single-operator shared-key mode remains active.
+
+
+## SQLite backup and restore
+
+Use the online SQLite backup API so committed WAL content is included consistently; do not copy only the main `.sqlite3` file while the gateway is running.
+
+Create a private backup (destination must not already exist):
+
+    python scripts/sqlite_backup.py backup data/knowledge.sqlite3 backups/knowledge.backup.sqlite3
+    python scripts/sqlite_backup.py backup data/tenant_credentials.sqlite3 backups/tenant-credentials.backup.sqlite3
+
+The utility verifies the copied database with `PRAGMA integrity_check` and writes the backup with mode `0600`. Back up `TENANT_CREDENTIAL_HMAC_KEY` separately in a secret manager; the credential database alone cannot authenticate existing keys.
+
+To restore, stop the gateway and every process using the destination database first. Ensure no destination `-wal` or `-shm` sidecars remain, then run:
+
+    python scripts/sqlite_backup.py restore backups/knowledge.backup.sqlite3 data/knowledge.sqlite3 --replace
+
+Restore refuses to replace a destination while WAL/SHM sidecars exist. Keep backups private and periodically perform a restore test on a separate path before relying on them.
