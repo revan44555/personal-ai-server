@@ -346,6 +346,17 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await client.close()
 
+    async def test_tenant_credentials_cannot_claim_reserved_legacy_identity(self):
+        with self.assertRaises(ValueError):
+            create_gateway_app(
+                str(self.upstream.make_url("/")).rstrip("/"),
+                "rate-limit-secret",
+                rate_limit_db_path=":memory:",
+                tenant_api_keys={
+                    "reserved-legacy-secret-0123456789abcdef": "legacy",
+                },
+            )
+
     async def test_health_is_available_without_api_key(self):
         response = await self.gateway.get("/health")
         self.assertEqual(response.status, 200)
