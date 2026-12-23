@@ -114,6 +114,25 @@ class TenantCredentialStoreTests(unittest.TestCase):
         finally:
             store.close()
 
+    def test_audit_events_record_only_route_metadata_and_are_filterable(self):
+        store = TenantCredentialStore(":memory:", "hmac-secret-that-is-at-least-32-characters")
+        try:
+            store.record_audit_event("tenant_audit", "rag", "GET", 200)
+            store.record_audit_event("tenant_audit", "rag", "POST", 400)
+            events = store.list_audit_events("tenant_audit")
+            self.assertEqual(len(events), 2)
+            self.assertEqual(events[0]["status_code"], 400)
+            self.assertEqual(events[0]["method"], "POST")
+            self.assertEqual(events[0]["category"], "rag")
+            self.assertNotIn("body", events[0])
+            self.assertEqual(store.list_audit_events("other_tenant"), [])
+            with self.assertRaises(CredentialError):
+                store.record_audit_event("tenant_audit", "rag", "TRACE", 200)
+            with self.assertRaises(CredentialError):
+                store.list_audit_events(limit=1001)
+        finally:
+            store.close()
+
     def test_tampered_tenant_identity_fails_closed(self):
         store = TenantCredentialStore(":memory:", "hmac-secret-that-is-at-least-32-characters")
         try:
