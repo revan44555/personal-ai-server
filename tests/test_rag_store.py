@@ -1,5 +1,6 @@
 import hashlib
 import re
+import stat
 import sys
 import tempfile
 import unittest
@@ -216,7 +217,7 @@ class RAGStoreTests(unittest.TestCase):
             ))
             self.assertEqual(len(backups), 1)
             self.assertEqual(
-                __import__("stat").S_IMODE(backups[0].stat().st_mode), 0o600,
+                stat.S_IMODE(backups[0].stat().st_mode), 0o600,
             )
             with sqlite3.connect(backups[0]) as backup:
                 self.assertEqual(
