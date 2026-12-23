@@ -4,22 +4,25 @@ This document describes the current security boundary of the repository. It is n
 
 ## Supported trust models
 
-The default configuration remains **single trusted operator / single shared API credential**. An opt-in static tenant credential mode is also implemented for isolated RAG and Skills data.
+The default configuration remains **single trusted operator / single shared API credential**. Tenant mode is opt-in and can use either a static deployment map or the persistent credential registry.
 
-- Without `TENANT_API_KEYS_JSON`, one shared Bearer API key protects inference, RAG, Skills, tools, and monitoring endpoints. All clients share one RAG corpus and Skills directory.
-- With `TENANT_API_KEYS_JSON`, the gateway authenticates each configured bearer key and derives a tenant identity from that credential. RAG documents and retrieval, Skills directories (with owner-only directory permissions), and rate-limit buckets are scoped to that tenant.
-- Tenant credentials must be at least 32 characters and map to unique tenant IDs. The reserved `legacy` identity cannot be assigned to a tenant credential.
-- Existing RAG records are migrated to the `legacy` identity and are not visible to newly configured tenant IDs.
-- The tenant credential map is static deployment configuration, not a persistent user/account registry. Key rotation requires updating the secret and restarting the gateway.
-- Inference, monitoring, and the upstream model remain shared. There is no tenant-scoped conversation history, audit console, self-service account lifecycle, or administrative revocation API.
+- Without tenant configuration, one shared Bearer API key protects inference, RAG, Skills, tools, and monitoring endpoints. All clients share one RAG corpus and Skills directory.
+- `TENANT_API_KEYS_JSON` provides compatibility with a static tenant-key map. It is not recommended for ongoing key lifecycle management.
+- `TENANT_CREDENTIAL_DB_PATH` plus `TENANT_CREDENTIAL_HMAC_KEY` enables the SQLite credential registry. The gateway derives tenant identity from the matched credential digest on every protected request; revoked credentials stop authenticating without a gateway restart.
+- Registry records contain a keyed HMAC-SHA256 digest, tenant ID, label, creation time, and optional revocation time. Raw API keys are returned once by the local management CLI and are never stored.
+- The local `scripts/manage_tenant_credentials.py` utility creates, lists, and revokes credentials. It requires filesystem access to the registry and the HMAC key; there is no remote administrative endpoint.
+- Configure either the static map or the registry, never both. The registry HMAC key must be at least 32 characters and must remain stable; losing or rotating it without a planned migration invalidates every stored credential.
+- Registry database and SQLite sidecar files require private, persistent storage. Back up the database and HMAC key separately and protect both. Kaggle session storage is ephemeral unless deliberately persisted.
+- RAG documents, retrieval, Skills directories (with owner-only directory permissions), and rate-limit buckets are scoped to the authenticated tenant. Existing RAG records remain under `legacy` and are not visible to newly configured tenants.
+- Inference, monitoring, and the upstream model remain shared. There is no tenant-scoped conversation history, remote account lifecycle, tenant-specific inference quota, or tenant-aware audit console.
 
-Do not describe the service as a fully managed production multi-tenant platform. The tenant mode provides data separation for the listed RAG and Skills resources, but it does not provide complete account management or isolation of every shared service.
+Do not describe the service as a fully managed production multi-tenant platform. The registry adds persistent credential lifecycle and immediate revocation, but it does not isolate every shared service or replace an external identity provider.
 
 ## Data and execution boundaries
 
 | Area | Current protection | Remaining limitation |
 | --- | --- | --- |
-| Gateway | Bearer-key check, request-size cap, concurrency cap, persistent SQLite rate limit; optional static tenant credential map | No persistent account/key registry, revocation API, or tenant-wide usage accounting |
+| Gateway | Bearer-key check, request-size cap, concurrency cap, persistent SQLite rate limit; optional HMAC-backed tenant credential registry with local create/list/revoke CLI | No remote identity provider, remote admin API, or tenant-wide inference/tool usage accounting |
 | RAG | SQLite storage, bounded document sizes, file permissions, hybrid retrieval; tenant-scoped list/add/search/delete in tenant mode | Legacy default mode is shared; retrieved text can still influence model output despite prompt separation |
 | Imported Skills | ZIP path/size/ratio checks; scripts are inert; tenant-specific directories with owner-only permissions in tenant mode | Legacy default mode is shared; Skill content is untrusted reference material, not a sandboxed workflow |
 | Document parsing | PDF/DOCX/XLSX input and archive limits | Parser libraries run in the application process; no OS sandbox or resource cgroup |
@@ -43,7 +46,7 @@ Before exposing the gateway beyond a private test environment:
 
 The following controls are still required before treating this as a complete multi-tenant product:
 
-- Replace the static deployment credential map with a persistent credential registry or identity provider, including revocation, rotation overlap, and administrative lifecycle controls.
+- Add an external identity provider or authenticated remote administrative interface if credential lifecycle must be managed without direct server filesystem access; define a safe HMAC-key rotation and credential migration procedure.
 - Add tenant-scoped usage accounting and quotas for inference and tool execution; currently these services are shared.
 - Define tenant-aware monitoring and audit logs without exposing other tenants' activity.
 - Define retention, export, deletion, backup isolation, and tested disaster recovery procedures.
