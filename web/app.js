@@ -2,7 +2,6 @@ import { createChatAPI } from "./api.js";
 import { consumeSSEStream } from "./sse-module.js";
 
 "use strict";
-"use strict";
 const $ = id => document.getElementById(id);
 const store = {
   get(area, key) { try { return JSON.parse(window[area].getItem(key)); } catch { return null; } },
@@ -59,30 +58,129 @@ function button(text, onClick) {
   b.addEventListener("click", onClick);
   return b;
 }
-function copy(text, b) {
-  navigator.clipboard.writeText(text).then(() => { const t = b.textContent; b.textContent = "Kopyalandı"; setTimeout(() => b.textContent = t, 1200); });
+async function copy(text, b) {
+  const original = b.textContent;
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error("Clipboard API bu brauzerdə əlçatan deyil.");
+    await navigator.clipboard.writeText(text);
+    b.textContent = "Kopyalandı";
+    setTimeout(() => { if (b.isConnected) b.textContent = original; }, 1400);
+  } catch (error) {
+    warn("Kopyalama alınmadı: " + (error.message || "icazə verilmədi"));
+  }
 }
 
 /* Model output is untrusted: it only ever reaches the page through textContent. */
-function renderText(target, text) {
-  target.textContent = "";
-  text.split("```").forEach((part, i) => {
-    if (i % 2) {
-      const code = part.replace(/^[\w+#.-]*\n/, "").replace(/\n$/, "");
-      const pre = el("pre");
-      pre.append(el("code", "", code));
-      const b = button("Kodu kopyala", () => copy(code, b));
-      target.append(pre, b);
-    } else {
-      part.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).forEach(piece => {
-        if (/^`.+`$/.test(piece)) target.append(el("code", "", piece.slice(1, -1)));
-        else if (/^\*\*.+\*\*$/.test(piece)) target.append(el("strong", "", piece.slice(2, -2)));
-        else if (piece) target.append(piece);
-      });
+function appendInline(parent, text) {
+  const pattern = /(\*\*[^*]+\*\*|\*[^*\n]+\*|\x60[^\x60\n]+\x60|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g;
+  let cursor = 0;
+  for (const match of text.matchAll(pattern)) {
+    if (match.index > cursor) parent.append(document.createTextNode(text.slice(cursor, match.index)));
+    const token = match[0];
+    if (token.startsWith("**")) parent.append(el("strong", "", token.slice(2, -2)));
+    else if (token.startsWith("*")) parent.append(el("em", "", token.slice(1, -1)));
+    else if (token.startsWith("`")) parent.append(el("code", "", token.slice(1, -1)));
+    else {
+      const split = token.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+      if (split) {
+        try {
+          const url = new URL(split[2]);
+          if (url.protocol === "https:" || url.protocol === "http:") {
+            const link = el("a", "", split[1]);
+            link.href = url.href;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            parent.append(link);
+          } else parent.append(document.createTextNode(token));
+        } catch { parent.append(document.createTextNode(token)); }
+      }
     }
-  });
+    cursor = match.index + token.length;
+  }
+  if (cursor < text.length) parent.append(document.createTextNode(text.slice(cursor)));
 }
-
+function renderText(target, text) {
+  target.replaceChildren();
+  const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+    if (line.startsWith("```")) {
+      const language = line.slice(3).trim();
+      const codeLines = [];
+      i++;
+      while (i < lines.length && !lines[i].startsWith("```")) codeLines.push(lines[i++]);
+      if (i < lines.length) i++;
+      const code = codeLines.join("\n");
+      const pre = el("pre");
+      const codeNode = el("code", language ? "language-" + language.replace(/[^\w+-]/g, "") : "", code);
+      pre.append(codeNode);
+      const copyButton = button("Kodu kopyala", () => copy(code, copyButton));
+      target.append(pre, copyButton);
+      continue;
+    }
+    const heading = line.match(/^(#{1,6})\s+(.+)$/);
+    if (heading) {
+      const h = el("h" + heading[1].length);
+      appendInline(h, heading[2]);
+      target.append(h);
+      i++;
+      continue;
+    }
+    if (i + 1 < lines.length && line.includes("|") && /^\s*\|?\s*:?-{3,}/.test(lines[i + 1])) {
+      const table = el("table");
+      const headerCells = line.split("|").map(cell => cell.trim()).filter((cell, index, all) => !(index === 0 && !cell) && !(index === all.length - 1 && !cell));
+      const thead = el("thead"), headRow = el("tr");
+      headerCells.forEach(cell => { const th = el("th"); appendInline(th, cell); headRow.append(th); });
+      thead.append(headRow); table.append(thead);
+      i += 2;
+      const tbody = el("tbody");
+      while (i < lines.length && lines[i].includes("|") && lines[i].trim()) {
+        const cells = lines[i].split("|").map(cell => cell.trim()).filter((cell, index, all) => !(index === 0 && !cell) && !(index === all.length - 1 && !cell));
+        const row = el("tr");
+        cells.forEach(cell => { const td = el("td"); appendInline(td, cell); row.append(td); });
+        tbody.append(row); i++;
+      }
+      table.append(tbody); target.append(table);
+      continue;
+    }
+    if (/^\s*>/.test(line)) {
+      const quote = el("blockquote");
+      while (i < lines.length && /^\s*>/.test(lines[i])) {
+        const p = el("p");
+        appendInline(p, lines[i++].replace(/^\s*>\s?/, ""));
+        quote.append(p);
+      }
+      target.append(quote);
+      continue;
+    }
+    if (/^\s*[-*+]\s+/.test(line) || /^\s*\d+[.)]\s+/.test(line)) {
+      const ordered = /^\s*\d+[.)]\s+/.test(line);
+      const list = el(ordered ? "ol" : "ul");
+      const matcher = ordered ? /^\s*\d+[.)]\s+/ : /^\s*[-*+]\s+/;
+      while (i < lines.length && matcher.test(lines[i])) {
+        const item = el("li");
+        appendInline(item, lines[i++].replace(matcher, ""));
+        list.append(item);
+      }
+      target.append(list);
+      continue;
+    }
+    const paragraph = [];
+    while (i < lines.length && lines[i].trim() &&
+      !/^\x60\x60\x60/.test(lines[i]) &&
+      !/^#{1,6}\s+/.test(lines[i]) &&
+      !/^\s*>/.test(lines[i]) &&
+      !/^\s*[-*+]\s+/.test(lines[i]) &&
+      !/^\s*\d+[.)]\s+/.test(lines[i])) {
+      paragraph.push(lines[i++].trim());
+    }
+    const p = el("p");
+    appendInline(p, paragraph.join(" "));
+    target.append(p);
+  }
+}
 /* What the model sees: the question followed by each file between clear markers. */
 function content(m) {
   const files = (m.files || []).map(f => `--- Fayl: ${f.name} ---\n${f.text}\n--- ${f.name} sonu ---`);
@@ -108,22 +206,33 @@ function renderAttached() {
 }
 function warn(text) { $("state").textContent = text; $("dot").className = "bad"; }
 async function addFiles(list) {
+  const outcomes = [];
   for (const file of list) {
-    const size = pending.reduce((n, f) => n + f.text.length, 0);
-    if (file.size > FILE_LIMIT * 4) { warn(file.name + " çox böyükdür"); continue; }
-    const text = await file.text();
-    if (/[\u0000\uFFFD]/.test(text)) warn(file.name + " mətn faylı deyil");
-    else if (size + text.length > FILE_LIMIT) warn(file.name + " sığmır (limit " + FILE_LIMIT + " simvol)");
-    else pending.push({name: file.name.slice(0, 80), text});
+    try {
+      const size = pending.reduce((n, item) => n + item.text.length, 0);
+      if (file.size > FILE_LIMIT * 4) throw new Error("fayl ölçüsü limitini keçir");
+      const text = await file.text();
+      if (/[\u0000\uFFFD]/.test(text)) throw new Error("mətn faylı kimi oxunmadı");
+      if (size + text.length > FILE_LIMIT) throw new Error("ümumi " + FILE_LIMIT + " simvol limitini keçir");
+      pending.push({name: file.name.slice(0, 80), text});
+      outcomes.push(file.name + ": əlavə edildi");
+    } catch (error) {
+      outcomes.push(file.name + ": " + (error.message || "oxuma xətası"));
+    }
   }
   renderAttached();
+  if (outcomes.length) {
+    const rejected = outcomes.filter(item => !item.endsWith(": əlavə edildi"));
+    if (rejected.length) warn(rejected.join(" · "));
+    else { $("dot").className = "ok"; $("state").textContent = outcomes.join(" · "); }
+  }
 }
 
 function render() {
   const log = $("log");
   log.textContent = "";
   renderRoles();
-  if (!current.messages.length) log.append(el("p", "empty", "Nə haqqında danışaq?"));
+  // Empty chat home: intentionally no suggested questions or prompt cards.
   current.messages.forEach((m, i) => {
     const box = el("div", "msg " + m.role);
     const body = el("div", "body");
@@ -188,21 +297,41 @@ async function refreshRagDocuments() {
   for (const doc of documents) {
     const item = el("li");
     item.append(el("span", "", doc.name + " · " + doc.chunks + " hissə "));
-    item.append(button("Sil", async () => {
-      const deleted = await fetch("/rag/documents/" + encodeURIComponent(doc.id), {
-        method: "DELETE", headers: headers()
-      });
-      if (!deleted.ok) {
+    const remove = button("Sil", async () => {
+      remove.disabled = true;
+      $("rag-status").textContent = doc.name + " silinir…";
+      try {
+        const deleted = await fetch("/rag/documents/" + encodeURIComponent(doc.id), {
+          method: "DELETE", headers: headers()
+        });
         const error = await deleted.json().catch(() => ({}));
-        $("rag-status").textContent = error.error || "Sənəd silinmədi.";
-        return;
+        if (!deleted.ok) throw new Error(error.error || "Sənəd silinmədi (" + deleted.status + ").");
+        $("rag-status").textContent = doc.name + " silindi.";
+        await refreshRagDocuments();
+      } catch (error) {
+        $("rag-status").textContent = error.message || "Sənəd silinərkən bağlantı xətası.";
+        remove.disabled = false;
       }
-      await refreshRagDocuments();
-    }));
+    });
+    item.append(remove);
     list.append(item);
   }
 }
 
+function monitoringCard(label, value, detail = "", percent = null) {
+  const card = el("section", "monitor-card");
+  card.append(el("div", "monitor-label", label));
+  card.append(el("strong", "monitor-value", value));
+  if (detail) card.append(el("small", "monitor-detail", detail));
+  if (Number.isFinite(percent)) {
+    const progress = el("progress", "monitor-progress");
+    progress.max = 100;
+    progress.value = Math.max(0, Math.min(100, percent));
+    progress.setAttribute("aria-label", label + " istifadəsi");
+    card.append(progress);
+  }
+  return card;
+}
 async function refreshMonitoring() {
   const output = $("monitor-output");
   output.textContent = "Monitorinq məlumatı yüklənir…";
@@ -210,44 +339,46 @@ async function refreshMonitoring() {
     const response = await fetch("/monitoring", {headers: headers()});
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || "Monitorinq sorğusu uğursuz oldu.");
-    const lines = [];
-    if (payload.gpus?.available) {
+    output.replaceChildren();
+    let count = 0;
+    const add = (...args) => { output.append(monitoringCard(...args)); count++; };
+    if (payload.gpus?.available && Array.isArray(payload.gpus.devices)) {
       for (const gpu of payload.gpus.devices) {
-        const memory = gpu.memory_used_mib == null || gpu.memory_total_mib == null
-          ? "VRAM: n/a"
-          : "VRAM: " + gpu.memory_used_mib + "/" + gpu.memory_total_mib + " MiB";
-        lines.push(
-          "GPU " + gpu.index + " · " + gpu.name +
-          " · yük " + (gpu.utilization_gpu_percent ?? "n/a") + "%" +
-          " · " + memory +
-          " · temperatur " + (gpu.temperature_celsius ?? "n/a") + " °C"
-        );
+        const used = gpu.memory_used_mib, total = gpu.memory_total_mib;
+        const vramPct = Number.isFinite(used) && Number.isFinite(total) && total > 0 ? used / total * 100 : null;
+        add("GPU " + gpu.index + " · " + gpu.name, Number.isFinite(gpu.utilization_gpu_percent) ? gpu.utilization_gpu_percent + "%" : "n/a",
+          "GPU yüklənməsi", gpu.utilization_gpu_percent);
+        add("VRAM", Number.isFinite(vramPct) ? vramPct.toFixed(1) + "%" : "n/a",
+          Number.isFinite(used) && Number.isFinite(total) ? used + " / " + total + " MiB" : "Yaddaş məlumatı yoxdur", vramPct);
+        add("Temperatur", Number.isFinite(gpu.temperature_celsius) ? gpu.temperature_celsius + " °C" : "n/a", gpu.name);
       }
     } else {
-      lines.push("GPU: " + (payload.gpus?.error || "məlumat yoxdur"));
+      add("GPU", "Məlumat yoxdur", payload.gpus?.error || "GPU göstəriciləri əlçatan deyil.");
     }
     const metrics = payload.llama || {};
-    const show = key => Number.isFinite(metrics[key]) ? metrics[key].toFixed(1) : "n/a";
-    lines.push(
-      "Prompt sürəti: " + show("llamacpp:prompt_tokens_seconds") + " token/s",
-      "Generation sürəti: " + show("llamacpp:predicted_tokens_seconds") + " token/s",
-      "Aktiv sorğular: " + show("llamacpp:requests_processing"),
-      "Gözləyən sorğular: " + show("llamacpp:requests_deferred"),
-      "Maksimum kontekst istifadəsi: " + show("llamacpp:n_tokens_max") + " token"
-    );
-    if (Number.isFinite(metrics["llamacpp:kv_cache_usage_ratio"])) {
-      lines.push("KV cache: " + (metrics["llamacpp:kv_cache_usage_ratio"] * 100).toFixed(1) + "%");
-    }
+    const metricValue = key => Number.isFinite(metrics[key]) ? metrics[key] : null;
+    const promptRate = metricValue("llamacpp:prompt_tokens_seconds");
+    const generationRate = metricValue("llamacpp:predicted_tokens_seconds");
+    const processing = metricValue("llamacpp:requests_processing");
+    const deferred = metricValue("llamacpp:requests_deferred");
+    const kv = metricValue("llamacpp:kv_cache_usage_ratio");
+    add("Prompt sürəti", promptRate == null ? "n/a" : promptRate.toFixed(1) + " token/s");
+    add("Generation sürəti", generationRate == null ? "n/a" : generationRate.toFixed(1) + " token/s");
+    add("Aktiv sorğular", processing == null ? "n/a" : String(processing));
+    add("Gözləyən sorğular", deferred == null ? "n/a" : String(deferred));
+    if (kv != null) add("KV cache", (kv * 100).toFixed(1) + "%", "", kv * 100);
     const system = payload.system || {};
-    if (system.ram_total_mib != null) {
-      lines.push("RAM: " + system.ram_used_mib + "/" + system.ram_total_mib + " MiB");
+    if (Number.isFinite(system.ram_total_mib) && system.ram_total_mib > 0) {
+      const ramPct = system.ram_used_mib / system.ram_total_mib * 100;
+      add("RAM istifadəsi", ramPct.toFixed(1) + "%",
+        system.ram_used_mib + " / " + system.ram_total_mib + " MiB", ramPct);
     }
-    if (system.disk_free_gib != null) lines.push("Boş disk: " + system.disk_free_gib + " GiB");
-    if (!payload.metrics_available) lines.push("llama.cpp /metrics endpoint-i əlçatan deyil.");
-    lines.push("Yenilənmə: " + new Date(payload.timestamp).toLocaleString());
-    output.textContent = lines.join("\n");
+    if (Number.isFinite(system.disk_free_gib)) add("Boş disk", system.disk_free_gib + " GiB");
+    if (!payload.metrics_available) add("llama.cpp", "Metrics əlçatan deyil", "llama-server /metrics endpoint-i cavab vermədi.");
+    if (!count) output.append(el("p", "monitor-empty", "Monitorinq məlumatı mövcud deyil."));
+    output.append(el("p", "monitor-updated", "Son yenilənmə: " + new Date(payload.timestamp).toLocaleString()));
   } catch (error) {
-    output.textContent = error.message;
+    output.replaceChildren(el("p", "monitor-error", error.message || "Monitorinq xətası."));
   }
 }
 
@@ -290,15 +421,24 @@ async function refreshSkills() {
       } finally { toggle.disabled = false; }
     });
     toggleLabel.prepend(toggle);
-    controls.append(toggleLabel, button("Sil", async () => {
+    const removeSkill = button("Sil", async () => {
       if (!confirm(skill.name + " Skill silinsin?")) return;
-      const result = await fetch("/skills/" + encodeURIComponent(skill.name), {
-        method: "DELETE", headers: headers()
-      });
-      const data = await result.json().catch(() => ({}));
-      if (!result.ok) { $("skill-status").textContent = data.error || "Skill silinmədi."; return; }
-      await refreshSkills();
-    }));
+      removeSkill.disabled = true;
+      $("skill-status").textContent = skill.name + " silinir…";
+      try {
+        const result = await fetch("/skills/" + encodeURIComponent(skill.name), {
+          method: "DELETE", headers: headers()
+        });
+        const data = await result.json().catch(() => ({}));
+        if (!result.ok) throw new Error(data.error || "Skill silinmədi (" + result.status + ").");
+        $("skill-status").textContent = skill.name + " silindi.";
+        await refreshSkills();
+      } catch (error) {
+        $("skill-status").textContent = error.message || "Skill silinərkən bağlantı xətası.";
+        removeSkill.disabled = false;
+      }
+    });
+    controls.append(toggleLabel, removeSkill);
     item.append(details, controls);
     list.append(item);
   }
@@ -365,7 +505,7 @@ async function exportSkillsZip() {
     const url = URL.createObjectURL(await response.blob());
     const link = document.createElement("a");
     link.href = url; link.download = "agent-skills.zip"; link.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
     $("skill-status").textContent = "Skill-lər ZIP arxivinə yığıldı.";
   } catch (error) { $("skill-status").textContent = error.message; }
   finally { node.disabled = false; }
@@ -398,22 +538,30 @@ async function indexRagFiles() {
     return;
   }
   $("rag-add").disabled = true;
+  const outcomes = [];
+  let succeeded = 0;
   try {
     for (const file of files) {
-      if (file.size > 250_000) throw new Error(file.name + ": fayl 250 KB limitini keçir.");
-      const text = await file.text();
-      const response = await fetch("/rag/documents", {
-        method: "POST", headers: headers(),
-        body: JSON.stringify({name: file.name, text})
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.error || file.name + ": indeksləmə xətası.");
-      $("rag-status").textContent = file.name + " indeksləndi (" + payload.chunks + " hissə).";
+      try {
+        if (file.size > 250_000) throw new Error("250 KB limitini keçir.");
+        const text = await file.text();
+        const response = await fetch("/rag/documents", {
+          method: "POST", headers: headers(),
+          body: JSON.stringify({name: file.name, text})
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || "HTTP " + response.status);
+        succeeded++;
+        outcomes.push("✓ " + file.name + " (" + payload.chunks + " hissə)");
+      } catch (error) {
+        outcomes.push("✕ " + file.name + ": " + (error.message || "indeksləmə xətası"));
+      }
     }
+    $("rag-status").textContent = succeeded + "/" + files.length + " fayl indeksləndi. " + outcomes.join(" · ");
     $("rag-files").value = "";
     await refreshRagDocuments();
   } catch (error) {
-    $("rag-status").textContent = error.message;
+    $("rag-status").textContent += " · Siyahı yenilənmədi: " + (error.message || "şəbəkə xətası");
   } finally {
     $("rag-add").disabled = false;
   }
@@ -546,8 +694,15 @@ $("skill-export").addEventListener("click", exportSkillsZip);
 $("skill-zip").addEventListener("change", importSkillsZip);
 $("monitor-refresh").addEventListener("click", refreshMonitoring);
 $("file").addEventListener("change", async e => { await addFiles([...e.target.files]); e.target.value = ""; });
-$("new-btn").addEventListener("click", () => { open_(current.messages.length ? newChat() : current); $("input").focus(); });
-$("history-btn").addEventListener("click", () => { listChats(); $("history").showModal(); });
+$("new-btn").addEventListener("click", () => {
+  if (matchMedia("(max-width:760px)").matches) closeSidebar();
+  open_(current.messages.length ? newChat() : current);
+  $("input").focus();
+});
+$("history-btn").addEventListener("click", () => {
+  if (matchMedia("(max-width:760px)").matches) closeSidebar();
+  listChats(); $("history").showModal();
+});
 $("close-history").addEventListener("click", () => $("history").close());
 $("export-btn").addEventListener("click", () => {
   const text = current.messages.map(m => (m.role === "user" ? "## Sən\n\n" : "## AI\n\n") + content(m)).join("\n\n");
@@ -580,5 +735,69 @@ $("save-settings").addEventListener("click", () => {
   checkState();
 });
 
+function applyTheme(theme) {
+  const themes = ["light", "dark", "teal"];
+  const selected = themes.includes(theme) ? theme : "light";
+  document.documentElement.dataset.theme = selected;
+  store.set("localStorage", "pa_theme", selected);
+  const next = selected === "light" ? "dark" : selected === "dark" ? "teal" : "light";
+  const labels = {light: "Açıq rejim", dark: "Qara rejim", teal: "Mavi-yaşıl rejim"};
+  const icons = {light: "☼", dark: "☾", teal: "◈"};
+  const control = $("theme-btn");
+  if (control) {
+    control.textContent = icons[selected];
+    control.title = "Cari: " + labels[selected] + " · Növbəti: " + labels[next];
+    control.setAttribute("aria-label", "Rəng rejimi: " + labels[selected] + ". Dəyişmək üçün basın.");
+  }
+}
+function cycleTheme() {
+  const themes = ["light", "dark", "teal"];
+  applyTheme(themes[(themes.indexOf(document.documentElement.dataset.theme) + 1) % themes.length]);
+}
+function setSidebarExpanded(expanded) {
+  const toggle = $("sidebar-toggle");
+  if (!toggle) return;
+  toggle.setAttribute("aria-expanded", String(expanded));
+  toggle.setAttribute("aria-label", expanded ? "Paneli bağla" : "Paneli aç");
+  toggle.title = expanded ? "Paneli bağla" : "Paneli aç";
+}
+function closeSidebar() {
+  $("sidebar")?.classList.remove("open");
+  if (!matchMedia("(max-width:760px)").matches) $("app").classList.add("sidebar-closed");
+  setSidebarExpanded(false);
+}
+function openSidebar() {
+  if (matchMedia("(max-width:760px)").matches) $("sidebar")?.classList.add("open");
+  else $("app").classList.remove("sidebar-closed");
+  setSidebarExpanded(true);
+}
+$("theme-btn")?.addEventListener("click", cycleTheme);
+$("sidebar-toggle")?.addEventListener("click", () => {
+  const mobile = matchMedia("(max-width:760px)").matches;
+  const isOpen = mobile ? $("sidebar").classList.contains("open") : !$("app").classList.contains("sidebar-closed");
+  if (isOpen) closeSidebar();
+  else openSidebar();
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && $("sidebar").classList.contains("open")) closeSidebar();
+});
+$("sidebar-close")?.addEventListener("click", closeSidebar);
+document.querySelectorAll("[data-section]").forEach(node => node.addEventListener("click", () => {
+  const section = node.dataset.section;
+  document.querySelectorAll("[data-section]").forEach(item => item.classList.toggle("active", item === node));
+  if (matchMedia("(max-width:760px)").matches) closeSidebar();
+  if (section === "chat") { if ($("settings").open) $("settings").close(); return; }
+  const details = $("section-" + section);
+  $("settings").showModal();
+  if (section === "knowledge") refreshRagDocuments().catch(error => { $("rag-status").textContent = error.message; });
+  if (section === "skills") refreshSkills().catch(error => { $("skill-status").textContent = error.message; });
+  if (section === "monitor") refreshMonitoring();
+  if (details) {
+    details.open = true;
+    details.scrollIntoView({block: "start", behavior: "smooth"});
+  }
+}));
+setSidebarExpanded(!matchMedia("(max-width:760px)").matches);
+applyTheme(store.get("localStorage", "pa_theme") || "light");
 render(); toBottom(true); checkState();
 setInterval(checkState, 30000);

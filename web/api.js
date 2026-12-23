@@ -58,7 +58,7 @@ async function ask(history, role, onText, signal, ragContext = "", skillContext 
     return {finish: choice?.finish_reason, toolCalls: choice?.message?.tool_calls || []};
   }
   const fragments = new Map();
-  const finish = await window.consumeSSEStream(res.body, onText, part => {
+  const finish = await consumeSSEStream(res.body, onText, part => {
     const index = Number.isInteger(part.index) ? part.index : fragments.size;
     const call = fragments.get(index) || {id: "", type: "function", function: {name: "", arguments: ""}};
     // OpenAI-compatible streams send the call ID on the first fragment.

@@ -106,12 +106,35 @@ test("chat UI script parses and exposes only opt-in tools", () => {
   assert.match(app, /get_weather/);
   assert.match(app, /calculate/);
   assert.match(api, /\/tools\/execute/);
+  assert.ok(api.includes("consumeSSEStream(res.body"), "API uses its injected SSE parser");
+  const css = fs.readFileSync(path.join(__dirname, "../web/style.css"), "utf8");
+  assert.match(html, /data-theme="light"/);
+  assert.match(html, /id="sidebar-close"/);
+  assert.match(html, /id="sidebar-toggle"/);
+  assert.match(html, /data-section="knowledge"/);
+  assert.match(css, /html\[data-theme="dark"\]/);
+  assert.match(css, /html\[data-theme="teal"\]/);
+  assert.match(css, /--bg:#0d191b/);
+  assert.ok(!app.includes("Nə haqqında danışaq?"), "empty chat does not show a prompt card");
+  assert.ok(app.includes("Kopyalama alınmadı"), "clipboard failures are visible");
+  assert.ok(app.includes("function appendInline"), "Markdown inline renderer is present");
+  assert.ok(app.includes('link.rel = "noopener noreferrer"'), "external Markdown links use safe rel attributes");
+  assert.ok(app.includes("function monitoringCard"), "monitoring is rendered as metric cards");
+  assert.ok(app.includes("function setSidebarExpanded"), "sidebar accessibility state is synchronized");
+  assert.ok(app.includes('event.key === "Escape"'), "Escape closes the mobile sidebar");
+  assert.ok(app.includes('$("new-btn").addEventListener("click", () => {'), "new-chat action has mobile sidebar handling");
+  assert.ok(app.includes("const outcomes = [];"), "chat file errors are reported per file");
+  assert.ok(app.includes("Siyahı yenilənmədi"), "RAG refresh errors are visible");
+
+  assert.ok(html.includes('class="monitor-grid"'), "monitoring has a card container");
+
+  assert.ok(app.includes("fayl indeksləndi"), "RAG reports per-file outcomes");
   assert.match(app, /toolCount >= 3/);
   assert.match(html, /id="rag"/);
   assert.match(html, /id="monitor-output"/);
   assert.match(html, /id="skill-import"/);
   assert.match(html, /id="skill-list"/);
-  assert.ok(html.includes("skriptlər isə icra edilmir"));
+  assert.ok(html.includes("skriptlər icra edilmir"));
   assert.ok(api.includes('fetch("/skills/activate?query="'));
   assert.ok(app.includes('fetch("/skills/import"'));
   assert.ok(app.includes("api.retrieveSkillContext"));

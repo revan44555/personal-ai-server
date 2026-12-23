@@ -1,85 +1,94 @@
 <!doctype html>
-<html lang="az">
+<html lang="az" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
-<title>Şəxsi AI</title>
+<meta name="color-scheme" content="light dark">
+<title>Personal AI</title>
 <link rel="stylesheet" href="/style.css">
-
 </head>
 <body>
-<header>
-  <span id="dot" aria-hidden="true"></span><span id="state" role="status">Yoxlanılır…</span>
-  <button id="history-btn">Söhbətlər</button>
-  <button id="new-btn">Yeni</button>
-  <button id="settings-btn">Ayarlar</button>
-</header>
-<main id="scroll"><div id="log"></div></main>
-<footer>
-  <div class="chips" id="roles" role="group" aria-label="Rol"></div>
-  <div class="chips" id="attached"></div>
-  <form class="send" id="form">
+<div class="app" id="app">
+ <aside class="sidebar" id="sidebar" aria-label="Əsas panel">
+  <div class="brand"><div class="brand-mark" aria-hidden="true">✳</div><span>Personal AI</span><button class="sidebar-close" id="sidebar-close" type="button" aria-label="Paneli bağla" title="Paneli bağla">×</button></div>
+  <button class="new-chat" id="new-btn" type="button"><span aria-hidden="true">＋</span> Yeni söhbət</button>
+  <nav class="nav" aria-label="Naviqasiya">
+   <button class="active" type="button" data-section="chat"><span class="nav-icon">◌</span>Söhbət</button>
+   <button type="button" data-section="knowledge"><span class="nav-icon">▤</span>Bilik bazası</button>
+   <button type="button" data-section="skills"><span class="nav-icon">◇</span>Agent bacarıqları</button>
+   <button type="button" data-section="monitor"><span class="nav-icon">▥</span>GPU monitorinqi</button>
+   <button type="button" data-section="settings"><span class="nav-icon">⚙</span>Parametrlər</button>
+  </nav>
+  <div><div class="section-label">Son söhbətlər</div><div class="history" id="recent-chats"><button type="button" id="history-btn">Söhbət tarixçəsini aç</button></div></div>
+  <div class="profile"><div class="avatar">P</div><div><strong class="profile-name">Local workspace</strong><small>Şəxsi AI serveri</small></div></div>
+ </aside>
+ <main class="main">
+  <header class="topbar">
+   <div class="top-left">
+    <button class="icon-btn mobile-menu" id="sidebar-toggle" type="button" aria-label="Paneli aç" aria-expanded="false" aria-controls="sidebar" title="Paneli aç">☰</button>
+    <span id="dot" aria-hidden="true"></span><span id="state" role="status">Yoxlanılır…</span>
+    <span class="model-pill">Local model</span>
+   </div>
+   <div class="top-actions">
+    <button class="icon-btn" id="theme-btn" type="button" title="Rəng rejimini dəyiş" aria-label="Rəng rejimini dəyiş">◐</button>
+    <button class="icon-btn" id="settings-btn" type="button" title="Parametrlər" aria-label="Parametrlər">⚙</button>
+   </div>
+  </header>
+  <section id="scroll" aria-label="Söhbət">
+   <div id="log" aria-live="polite" aria-relevant="additions text"></div>
+  </section>
+  <footer>
+   <div class="chips" id="roles" role="group" aria-label="Cavab rolu"></div>
+   <div class="chips" id="attached" aria-label="Əlavə edilmiş fayllar"></div>
+   <form class="send" id="form">
     <input id="file" type="file" multiple hidden>
-    <button type="button" id="attach" title="Mətn faylı əlavə et" aria-label="Mətn faylı əlavə et">+</button>
-    <textarea id="input" rows="1" placeholder="Mesaj yaz…" aria-label="Mesaj"></textarea>
-    <button class="primary" id="send">Göndər</button>
-  </form>
-</footer>
+    <button type="button" id="attach" title="Fayl əlavə et" aria-label="Fayl əlavə et">＋</button>
+    <textarea id="input" rows="1" placeholder="Mesaj yazın…" aria-label="Mesaj"></textarea>
+    <button class="primary" id="send" type="submit">Göndər</button>
+   </form>
+   <div class="disclaimer">AI cavabları səhv ola bilər. Vacib məlumatları yoxlayın.</div>
+  </footer>
+ </main>
+</div>
 
 <dialog id="settings">
-  <h2>Ayarlar</h2>
-  <label for="key">API açarı (LLAMA_API_KEY)</label>
-  <input id="key" type="password" autocomplete="off">
+ <h2>Parametrlər</h2>
+ <details class="section" id="section-settings" open><summary>Model və söhbət</summary><div class="section-content">
+  <label for="key">API açarı (LLAMA_API_KEY)</label><input id="key" type="password" autocomplete="off">
   <label class="check"><input id="remember" type="checkbox"> Açarı bu cihazda yadda saxla</label>
-  <label for="system">Sistem təlimatı</label>
-  <textarea id="system" rows="3"></textarea>
-  <label for="temp">Temperatur (0–2)</label>
-  <input id="temp" type="number" min="0" max="2" step="0.1">
-  <label for="max">Maksimum cavab uzunluğu (token)</label>
-  <input id="max" type="number" min="16" max="8192" step="16">
+  <label for="system">Sistem təlimatı</label><textarea id="system" rows="3"></textarea>
+  <label for="temp">Temperatur (0–2)</label><input id="temp" type="number" min="0" max="2" step="0.1">
+  <label for="max">Maksimum cavab uzunluğu (token)</label><input id="max" type="number" min="16" max="8192" step="16">
   <label class="check"><input id="stream" type="checkbox"> Cavabı yazıldıqca göstər (Quick Tunnel-də işləmir)</label>
   <label class="check"><input id="tools" type="checkbox"> Təhlükəsiz alətlər (hava məlumatı və kalkulyator)</label>
   <label class="check"><input id="rag" type="checkbox"> Bilik bazasını cavablarda istifadə et</label>
-  <label for="rag-files">Bilik bazasına sənəd əlavə et (.txt, .md, .csv; maksimum 250 KB)</label>
-  <input id="rag-files" type="file" accept=".txt,.md,.csv" multiple>
-  <button id="rag-add" type="button">Sənədləri indekslə</button>
-  <p id="rag-status" role="status" aria-live="polite"></p>
-  <ul id="rag-documents"></ul>
-  <hr>
-  <h3>Agent Skills</h3>
-  <p class="hint">Skill-lər tapşırığa uyğun təlimatları modelə verir. Tövsiyə olunanları avtomatik quraşdır, ZIP arxivinə yığ və ya ZIP-dən bərpa et. Yalnız etibar etdiyin mənbələrdən quraşdır; təlimatlar model kontekstinə ötürülür, skriptlər isə icra edilmir.</p>
-  <label for="skill-repo">GitHub repository</label>
-  <input id="skill-repo" type="text" value="anthropics/skills" autocomplete="off">
-  <label for="skill-path">Skill qovluğunun yolu</label>
-  <input id="skill-path" type="text" placeholder="skills/pdf" autocomplete="off">
-  <label for="skill-ref">Branch / tag / commit</label>
-  <input id="skill-ref" type="text" value="main" autocomplete="off">
-  <div class="row">
-    <button id="skill-install-all" type="button">Tövsiyə olunanları avtomatik quraşdır</button>
-    <button id="skill-import" type="button">Bir skill quraşdır</button>
-  </div>
-  <div class="row">
-    <button id="skill-export" type="button">Hamısını ZIP et</button>
-    <label class="check" for="skill-zip">ZIP-dən import et</label>
-    <input id="skill-zip" type="file" accept=".zip,application/zip">
-  </div>
-  <p id="skill-status" role="status" aria-live="polite"></p>
-  <ul id="skill-list"></ul>
-  <h3>GPU və server monitorinqi</h3>
-  <button id="monitor-refresh" type="button">Monitorinqi yenilə</button>
-  <pre id="monitor-output" role="status" aria-live="polite">Monitorinq məlumatı hələ yüklənməyib.</pre>
-  <div class="row"><button id="cancel-settings">Bağla</button><button class="primary" id="save-settings">Saxla</button></div>
+ </div></details>
+ <details class="section" id="section-knowledge"><summary>Bilik bazası</summary><div class="section-content">
+  <label for="rag-files">Sənədlər (.txt, .md, .csv; maksimum 250 KB)</label><input id="rag-files" type="file" accept=".txt,.md,.csv" multiple>
+  <button id="rag-add" type="button">Sənədləri indekslə</button><p id="rag-status" role="status" aria-live="polite"></p><ul id="rag-documents"></ul>
+ </div></details>
+ <details class="section" id="section-skills"><summary>Agent Skills</summary><div class="section-content">
+  <p class="hint">Skill təlimatları model kontekstinə əlavə olunur. İdxal edilmiş skriptlər icra edilmir. Yalnız etibar etdiyiniz mənbələrdən istifadə edin.</p>
+  <label for="skill-repo">GitHub repository</label><input id="skill-repo" type="text" value="anthropics/skills" autocomplete="off">
+  <label for="skill-path">Skill qovluğunun yolu</label><input id="skill-path" type="text" placeholder="skills/pdf" autocomplete="off">
+  <label for="skill-ref">Branch / tag / commit</label><input id="skill-ref" type="text" value="main" autocomplete="off">
+  <div class="row"><button id="skill-install-all" type="button">Tövsiyə olunanları quraşdır</button><button id="skill-import" type="button">Bir skill quraşdır</button></div>
+  <div class="row"><button id="skill-export" type="button">Hamısını ZIP et</button><label class="check" for="skill-zip">ZIP-dən import et</label><input id="skill-zip" type="file" accept=".zip,application/zip"></div>
+  <p id="skill-status" role="status" aria-live="polite"></p><ul id="skill-list"></ul>
+ </div></details>
+ <details class="section" id="section-monitor"><summary>GPU və server monitorinqi</summary><div class="section-content">
+  <button id="monitor-refresh" type="button">Monitorinqi yenilə</button><div id="monitor-output" class="monitor-grid" role="status" aria-live="polite">Monitorinq məlumatı hələ yüklənməyib.</div>
+ </div></details>
+ <p id="settings-status" role="status" aria-live="polite"></p>
+ <div class="row"><button id="cancel-settings" type="button">Bağla</button><button class="primary" id="save-settings" type="button">Saxla</button></div>
 </dialog>
 
 <dialog id="history">
-  <h2>Söhbətlər</h2>
-  <ul id="chats"></ul>
-  <div class="row"><button id="export-btn">Cari söhbəti endir</button><button class="primary" id="close-history">Bağla</button></div>
+ <h2>Söhbət tarixçəsi</h2><ul id="chats"></ul>
+ <div class="row"><button id="export-btn" type="button">Cari söhbəti endir</button><button class="primary" id="close-history" type="button">Bağla</button></div>
 </dialog>
-
 <script type="module" src="/app.js"></script>
-
 </body>
 </html>
