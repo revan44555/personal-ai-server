@@ -239,7 +239,7 @@ View recent route outcome events (category, HTTP method, status code; no request
     python scripts/manage_tenant_credentials.py audit
     python scripts/manage_tenant_credentials.py audit --tenant alpha --since 2026-12-01 --limit 100
 
-Audit events older than 90 days are pruned when new events are recorded. They cover authenticated requests admitted by rate limiting. Authentication failures and rate-limit denials are not included.
+Audit events older than 90 days and events beyond the latest 100,000 per tenant are pruned when new events are recorded. They cover authenticated requests admitted by rate limiting. Authentication failures and rate-limit denials are not included.
 
 The management utility must run on the host with filesystem access to the registry and the HMAC key. It is not an HTTP endpoint. The registry database, WAL/SHM sidecars, and HMAC key are sensitive; protect backups and use persistent storage. A Kaggle session's local working directory is ephemeral unless saved and restored deliberately. Losing or changing the HMAC key invalidates all existing credentials.
 
