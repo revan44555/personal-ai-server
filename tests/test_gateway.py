@@ -1,7 +1,6 @@
 import asyncio
 import base64
 import io
-import os
 import tempfile
 import sys
 import zipfile
@@ -58,6 +57,20 @@ class SQLiteLimiterTests(unittest.TestCase):
                 self.assertFalse(allowed)
                 self.assertEqual(retry, 60.0)
             finally:
+                second.close()
+
+    def test_two_limiter_instances_share_one_atomic_bucket(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "limits.sqlite3")
+            first = SQLiteTokenBucketLimiter(path, "private-api-key", 1, 60)
+            second = SQLiteTokenBucketLimiter(path, "private-api-key", 1, 60)
+            try:
+                self.assertEqual(first.allow("same-client"), (True, 0.0))
+                allowed, retry = second.allow("same-client")
+                self.assertFalse(allowed)
+                self.assertGreater(retry, 0)
+            finally:
+                first.close()
                 second.close()
 
     def test_client_addresses_are_not_stored_in_plaintext(self):
