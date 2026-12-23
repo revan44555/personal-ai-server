@@ -128,7 +128,7 @@ def create_gateway_app(
         tenant_api_keys = configured_keys
     if tenant_api_keys is not None:
         if (not isinstance(tenant_api_keys, dict) or not tenant_api_keys
-                or any(not isinstance(key, str) or not key.strip() for key in tenant_api_keys)
+                or any(not isinstance(key, str) or len(key) < 32 or not key.strip() for key in tenant_api_keys)
                 or any(not isinstance(tenant, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", tenant)
                        for tenant in tenant_api_keys.values())
                 or len(set(tenant_api_keys.values())) != len(tenant_api_keys)):
