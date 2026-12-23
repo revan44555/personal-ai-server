@@ -629,6 +629,13 @@ class GatewayProxy:
             loop.run_until_complete(setup())
         except BaseException as exc:
             self._error = exc
+            # AppRunner.setup may have started cleanup contexts before the
+            # TCP site fails to bind. Always unwind those resources first.
+            if self._runner is not None:
+                try:
+                    loop.run_until_complete(self._runner.cleanup())
+                except BaseException:
+                    pass
             self._ready.set()
             loop.close()
             return
