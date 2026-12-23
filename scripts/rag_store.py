@@ -132,9 +132,14 @@ class RAGStore:
                 CREATE TABLE IF NOT EXISTS documents (
                     id TEXT PRIMARY KEY,
                     name TEXT NOT NULL,
-                    sha256 TEXT NOT NULL UNIQUE,
-                    created_at TEXT NOT NULL
+                    sha256 TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    tenant_id TEXT NOT NULL DEFAULT 'legacy'
                 );
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_tenant_sha
+                    ON documents(tenant_id, sha256);
+                CREATE INDEX IF NOT EXISTS idx_documents_tenant_created
+                    ON documents(tenant_id, created_at DESC);
                 CREATE TABLE IF NOT EXISTS chunks (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
@@ -148,6 +153,25 @@ class RAGStore:
                 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts
                     USING fts5(text, tokenize='unicode61');
             """)
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(documents)")}
+            if "tenant_id" not in columns:
+                connection.execute(
+                    "ALTER TABLE documents ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'legacy'"
+                )
+            connection.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_tenant_sha
+                    ON documents(tenant_id, sha256)
+            """)
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS idx_documents_tenant_created
+                    ON documents(tenant_id, created_at DESC)
+            """)
+
+    @staticmethod
+    def _tenant_id(tenant_id: str) -> str:
+        if (not isinstance(tenant_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", tenant_id)):
+            raise RAGError("Tenant identity is invalid.")
+        return tenant_id
 
     def _get_embedder(self):
         with self._embed_lock:
@@ -267,14 +291,15 @@ class RAGStore:
             raise RAGError("Supported documents: .txt, .md, .csv, .pdf, .docx and .xlsx.")
         return name
 
-    def add_document(self, name: str, text: str) -> dict:
+    def add_document(self, name: str, text: str, *, tenant_id: str = "legacy") -> dict:
+        tenant_id = self._tenant_id(tenant_id)
         name = self._safe_name(name)
         if not isinstance(text, str) or not text.strip():
             raise RAGError("Document text cannot be empty.")
         if len(text) > MAX_DOCUMENT_CHARS:
             raise RAGError("Document exceeds the 250,000-character limit.")
         normalized = text.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "").strip()
-        digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+        digest = hashlib.sha256((tenant_id + "\0" + normalized).encode("utf-8")).hexdigest()
         chunks = chunk_text(normalized)
         if not chunks:
             raise RAGError("Document has no searchable text.")
@@ -282,7 +307,7 @@ class RAGStore:
             raise RAGError("Document creates too many chunks.")
         with self._connection() as connection:
             existing = connection.execute(
-                "SELECT id FROM documents WHERE sha256 = ?", (digest,)
+                "SELECT id FROM documents WHERE tenant_id = ? AND sha256 = ?", (tenant_id, digest)
             ).fetchone()
             if existing:
                 count = connection.execute(
@@ -290,7 +315,7 @@ class RAGStore:
                 ).fetchone()[0]
                 return {"document_id": existing["id"], "name": name,
                         "chunks": count, "duplicate": True}
-            count = connection.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+            count = connection.execute("SELECT COUNT(*) FROM documents WHERE tenant_id = ?", (tenant_id,)).fetchone()[0]
             if count >= MAX_DOCUMENTS:
                 raise RAGError(f"Knowledge base limit is {MAX_DOCUMENTS} documents.")
         vectors = self._embed(chunks)
@@ -311,8 +336,8 @@ class RAGStore:
             if count >= MAX_DOCUMENTS:
                 raise RAGError(f"Knowledge base limit is {MAX_DOCUMENTS} documents.")
             connection.execute(
-                "INSERT INTO documents(id, name, sha256, created_at) VALUES(?,?,?,?)",
-                (document_id, name, digest, created_at),
+                "INSERT INTO documents(id, name, sha256, created_at, tenant_id) VALUES(?,?,?,?,?)",
+                (document_id, name, digest, created_at, tenant_id),
             )
             for index, (chunk, vector) in enumerate(zip(chunks, vectors)):
                 cursor = connection.execute(
@@ -326,31 +351,36 @@ class RAGStore:
         return {"document_id": document_id, "name": name,
                 "chunks": len(chunks), "duplicate": False}
 
-    def list_documents(self) -> list[dict]:
+    def list_documents(self, *, tenant_id: str = "legacy") -> list[dict]:
+        tenant_id = self._tenant_id(tenant_id)
         with self._connection() as connection:
             rows = connection.execute("""
                 SELECT d.id, d.name, d.created_at, COUNT(c.id) AS chunks
                 FROM documents d LEFT JOIN chunks c ON c.document_id = d.id
+                WHERE d.tenant_id = ?
                 GROUP BY d.id ORDER BY d.created_at DESC
-            """).fetchall()
+            """, (tenant_id,)).fetchall()
         return [dict(row) for row in rows]
 
-    def delete_document(self, document_id: str) -> bool:
+    def delete_document(self, document_id: str, *, tenant_id: str = "legacy") -> bool:
+        tenant_id = self._tenant_id(tenant_id)
         if not isinstance(document_id, str) or not re.fullmatch(r"[0-9a-f]{32}", document_id):
             raise RAGError("Document id is invalid.")
         with self._connection() as connection:
             ids = connection.execute(
-                "SELECT id FROM chunks WHERE document_id = ?", (document_id,)
+                "SELECT c.id FROM chunks c JOIN documents d ON d.id = c.document_id WHERE c.document_id = ? AND d.tenant_id = ?",
+                (document_id, tenant_id)
             ).fetchall()
             if not ids:
-                connection.execute("DELETE FROM documents WHERE id = ?", (document_id,))
+                connection.execute("DELETE FROM documents WHERE id = ? AND tenant_id = ?", (document_id, tenant_id))
                 return False
             for row in ids:
                 connection.execute("DELETE FROM chunks_fts WHERE rowid = ?", (row["id"],))
-            connection.execute("DELETE FROM documents WHERE id = ?", (document_id,))
+            connection.execute("DELETE FROM documents WHERE id = ? AND tenant_id = ?", (document_id, tenant_id))
         return True
 
-    def search(self, query: str, limit: int = 5) -> list[dict]:
+    def search(self, query: str, limit: int = 5, *, tenant_id: str = "legacy") -> list[dict]:
+        tenant_id = self._tenant_id(tenant_id)
         if not isinstance(query, str) or not query.strip() or len(query) > 2000:
             raise RAGError("Search query must contain 1 to 2,000 characters.")
         query = unicodedata.normalize("NFC", query.strip())
@@ -361,7 +391,8 @@ class RAGStore:
                 SELECT c.id, c.document_id, c.chunk_index, c.text, c.embedding,
                        d.name
                 FROM chunks c JOIN documents d ON d.id = c.document_id
-            """).fetchall()
+                WHERE d.tenant_id = ?
+            """, (tenant_id,)).fetchall()
             if not rows:
                 return []
         query_vector = self._embed([query], query=True)[0]
@@ -383,10 +414,12 @@ class RAGStore:
             try:
                 with self._connection() as connection:
                     lexical = connection.execute("""
-                        SELECT rowid FROM chunks_fts
-                        WHERE chunks_fts MATCH ?
+                        SELECT f.rowid FROM chunks_fts f
+                        JOIN chunks c ON c.id = f.rowid
+                        JOIN documents d ON d.id = c.document_id
+                        WHERE chunks_fts MATCH ? AND d.tenant_id = ?
                         ORDER BY bm25(chunks_fts) LIMIT ?
-                    """, (match_query, max(limit * 4, 12))).fetchall()
+                    """, (match_query, tenant_id, max(limit * 4, 12))).fetchall()
                 lexical_ranks = {int(row["rowid"]): rank
                                  for rank, row in enumerate(lexical, 1)}
             except sqlite3.OperationalError:
