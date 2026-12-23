@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import hmac
 import ipaddress
 import json
@@ -16,6 +18,7 @@ from typing import Any
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 from tool_executor import ToolExecutionError, execute_tool_call
 from rag_store import RAGError, RAGStore
+from document_parser import DocumentParseError, extract_document_text
 from monitoring import monitoring_snapshot
 from skills_manager import SkillError, SkillsManager
 
@@ -349,16 +352,33 @@ def create_gateway_app(
                     text='{"error":"invalid JSON body"}',
                     content_type="application/json",
                 ) from exc
-            if not isinstance(payload, dict) or set(payload) != {"name", "text"}:
+            if (not isinstance(payload, dict)
+                    or not isinstance(payload.get("name"), str)
+                    or (set(payload) == {"name", "text"} and not isinstance(payload.get("text"), str))
+                    or (set(payload) == {"name", "content_base64"} and not isinstance(payload.get("content_base64"), str))
+                    or set(payload) not in ({"name", "text"}, {"name", "content_base64"})):
                 raise web.HTTPBadRequest(
-                    text='{"error":"expected name and text"}',
+                    text='{"error":"expected name and either text or content_base64"}',
                     content_type="application/json",
                 )
             try:
+                if "content_base64" in payload:
+                    encoded = payload["content_base64"]
+                    if len(encoded) > 350_000:
+                        raise DocumentParseError("Encoded file exceeds the upload limit.")
+                    try:
+                        raw = base64.b64decode(encoded, validate=True)
+                    except (ValueError, binascii.Error) as exc:
+                        raise DocumentParseError("File content is not valid base64.") from exc
+                    extracted = await asyncio.to_thread(
+                        extract_document_text, payload["name"], raw
+                    )
+                else:
+                    extracted = payload["text"]
                 result = await asyncio.to_thread(
-                    rag_store.add_document, payload["name"], payload["text"]
+                    rag_store.add_document, payload["name"], extracted
                 )
-            except RAGError as exc:
+            except (RAGError, DocumentParseError) as exc:
                 raise web.HTTPBadRequest(
                     text=json.dumps({"error": str(exc)[:300]}),
                     content_type="application/json",
