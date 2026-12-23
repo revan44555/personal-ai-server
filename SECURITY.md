@@ -56,3 +56,16 @@ Until these controls exist and are tested, retain the single-operator trust mode
 ## Reporting a vulnerability
 
 Do not publish credentials, personal documents, or exploit details in a public issue. Contact the repository maintainer privately with a concise impact description and reproducible steps that avoid exposing real user data.
+
+
+## Tenant-mode implementation status
+
+The gateway now supports an opt-in tenant credential map through the `tenant_api_keys` argument or the `TENANT_API_KEYS_JSON` deployment environment variable. The value is a JSON object mapping each high-entropy bearer key to one unique tenant ID, for example:
+
+```json
+{"<secret-key-for-alpha>":"alpha","<secret-key-for-beta>":"beta"}
+```
+
+Keep this JSON in a deployment secret manager; never commit it or print it in logs. When configured, the legacy shared Bearer key is not accepted for protected routes. Each authenticated request receives its tenant identity from the matched credential; caller-supplied tenant IDs are not trusted. RAG documents, retrieval, deletion, Skills directories, and rate-limit buckets are tenant-scoped. Existing RAG rows are migrated as `legacy` and are not visible to newly configured tenant IDs.
+
+This is an opt-in single-process credential map, not a complete user-management system: there is no self-service account lifecycle, persistent key registry, administrative revocation API, audit console, or tenant-scoped conversation history. The global monitoring endpoints and inference upstream remain shared. Review these constraints before production use with mutually untrusted tenants.
