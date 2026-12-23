@@ -8,9 +8,11 @@ const store = {
   set(area, key, value) { try { window[area].setItem(key, JSON.stringify(value)); } catch {} },
   del(area, key) { try { window[area].removeItem(key); } catch {} }
 };
-const settings = Object.assign({system: "", temp: 0.7, max: 1024, stream: !/\.(trycloudflare\.com|workers\.dev)$/.test(location.hostname), remember: false, tools: false, rag: false},
+const settings = Object.assign({system: "", temp: 0.7, max: 1024, stream: !/\.(trycloudflare\.com|workers\.dev)$/.test(location.hostname), tools: false, rag: false},
                                store.get("localStorage", "pa_settings") || {});
-let apiKey = store.get("localStorage", "pa_key") || store.get("sessionStorage", "pa_key") || "";
+store.del("localStorage", "pa_key");
+store.del("sessionStorage", "pa_key");
+let apiKey = "";
 let chats = store.get("localStorage", "pa_chats") || [];
 let current = chats[0] || newChat();
 let controller = null;
@@ -45,7 +47,10 @@ function newChat() {
   chats.unshift(chat);
   return chat;
 }
-function save() { store.set("localStorage", "pa_chats", chats.filter(c => c.messages.length).slice(0, 50)); }
+function save() {
+  store.set("localStorage", "pa_chats", chats.filter(c => c.messages.length).slice(0, 50));
+  renderRecentChats();
+}
 function el(tag, cls, text) {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -232,7 +237,27 @@ function render() {
   const log = $("log");
   log.textContent = "";
   renderRoles();
-  // Empty chat home: intentionally no suggested questions or prompt cards.
+  if (!current.messages.length) {
+    const welcome = el("section", "welcome");
+    welcome.append(el("div", "welcome-kicker", "PERSONAL AI · LOCAL WORKSPACE"),
+      el("h1", "", "Söhbətə başlayın"),
+      el("p", "welcome-copy", "Yerli AI serverinizə sual verin, fayl əlavə edin və ya hazır iş axınlarından birini seçin."));
+    const suggestions = el("div", "suggestions");
+    [
+      ["İzah et", "RAG nədir və necə işləyir?"],
+      ["Kod köməkçisi", "Python-da sadə REST API nümunəsi yaz."],
+      ["Xülasə", "Bu layihənin əsas imkanlarını qısa xülasə et."],
+      ["Plan qur", "Şəxsi AI serverimi daha etibarlı etmək üçün addım-addım plan hazırla."]
+    ].forEach(([label, prompt]) => {
+      const item = button("", () => { $("input").value = prompt; grow(); send(); });
+      item.className = "suggestion";
+      item.append(el("strong", "", label), el("span", "", prompt));
+      suggestions.append(item);
+    });
+    welcome.append(suggestions);
+    log.append(welcome);
+  }
+  renderRecentChats();
   current.messages.forEach((m, i) => {
     const box = el("div", "msg " + m.role);
     const body = el("div", "body");
@@ -282,6 +307,7 @@ async function checkState() {
     if (res.status === 401) return show("bad", "API açarı lazımdır (Ayarlar)");
     if (!res.ok) return show("bad", "Server xətası " + res.status);
     model = (await res.json()).data?.[0]?.id || model;
+    $("model-label").textContent = model;
     show("ok", model);
   } catch { show("bad", "Serverlə əlaqə yoxdur"); }
 }
@@ -663,6 +689,26 @@ function grow() {
 }
 function open_(chat) { if (controller) controller.abort(); current = chat; render(); toBottom(true); }
 
+function renderRecentChats() {
+  const container = $("recent-chats");
+  if (!container) return;
+  container.replaceChildren();
+  const recent = chats.filter(chat => chat.messages.length).slice(0, 5);
+  if (!recent.length) container.append(el("p", "recent-empty", "Hələ söhbət yoxdur."));
+  for (const chat of recent) {
+    const item = button(chat.title || "Yeni söhbət", () => {
+      open_(chat);
+      if (matchMedia("(max-width:760px)").matches) closeSidebar();
+    });
+    item.className = "recent-chat";
+    item.setAttribute("aria-current", String(chat === current));
+    container.append(item);
+  }
+  const all = button("Bütün tarixçə", () => { listChats(); $("history").showModal(); });
+  all.id = "history-btn";
+  all.className = "history-all";
+  container.append(all);
+}
 function listChats() {
   const list = $("chats");
   list.textContent = "";
@@ -714,23 +760,37 @@ $("export-btn").addEventListener("click", () => {
 });
 $("settings-btn").addEventListener("click", () => {
   $("key").value = apiKey; $("system").value = settings.system; $("temp").value = settings.temp;
-  $("max").value = settings.max; $("stream").checked = settings.stream; $("remember").checked = settings.remember;
+  $("max").value = settings.max; $("stream").checked = settings.stream;
   $("tools").checked = settings.tools; $("rag").checked = settings.rag;
   $("settings").showModal();
   refreshRagDocuments().catch(error => { $("rag-status").textContent = error.message; });
   refreshSkills().catch(error => { $("skill-status").textContent = error.message; });
   refreshMonitoring();
+  if ($("section-monitor").open) startMonitoringAutoRefresh();
 });
-$("cancel-settings").addEventListener("click", () => $("settings").close());
+$("cancel-settings").addEventListener("click", () => { $("key").value = ""; $("settings").close(); });
+let monitorTimer = null;
+function startMonitoringAutoRefresh() {
+  stopMonitoringAutoRefresh();
+  monitorTimer = setInterval(() => {
+    if ($("settings").open && $("section-monitor").open) refreshMonitoring();
+    else stopMonitoringAutoRefresh();
+  }, 30000);
+}
+function stopMonitoringAutoRefresh() {
+  if (monitorTimer !== null) clearInterval(monitorTimer);
+  monitorTimer = null;
+}
+$("settings").addEventListener("close", stopMonitoringAutoRefresh);
 $("save-settings").addEventListener("click", () => {
   const clamp = (v, lo, hi, d) => v === "" || isNaN(v) ? d : Math.min(hi, Math.max(lo, Number(v)));
   apiKey = $("key").value.trim();
   Object.assign(settings, {system: $("system").value, temp: clamp($("temp").value, 0, 2, 0.7),
     max: Math.round(clamp($("max").value, 16, 8192, 1024)), stream: $("stream").checked,
-    remember: $("remember").checked, tools: $("tools").checked, rag: $("rag").checked});
+    tools: $("tools").checked, rag: $("rag").checked});
   store.set("localStorage", "pa_settings", settings);
-  store.del("localStorage", "pa_key"); store.del("sessionStorage", "pa_key");
-  store.set(settings.remember ? "localStorage" : "sessionStorage", "pa_key", apiKey);
+  store.del("localStorage", "pa_key");
+  store.del("sessionStorage", "pa_key");
   $("settings").close();
   checkState();
 });
@@ -763,11 +823,15 @@ function setSidebarExpanded(expanded) {
 }
 function closeSidebar() {
   $("sidebar")?.classList.remove("open");
+  $("sidebar-overlay").hidden = true;
   if (!matchMedia("(max-width:760px)").matches) $("app").classList.add("sidebar-closed");
   setSidebarExpanded(false);
 }
 function openSidebar() {
-  if (matchMedia("(max-width:760px)").matches) $("sidebar")?.classList.add("open");
+  if (matchMedia("(max-width:760px)").matches) {
+    $("sidebar")?.classList.add("open");
+    $("sidebar-overlay").hidden = false;
+  }
   else $("app").classList.remove("sidebar-closed");
   setSidebarExpanded(true);
 }
@@ -782,6 +846,7 @@ document.addEventListener("keydown", event => {
   if (event.key === "Escape" && $("sidebar").classList.contains("open")) closeSidebar();
 });
 $("sidebar-close")?.addEventListener("click", closeSidebar);
+$("sidebar-overlay")?.addEventListener("click", closeSidebar);
 document.querySelectorAll("[data-section]").forEach(node => node.addEventListener("click", () => {
   const section = node.dataset.section;
   document.querySelectorAll("[data-section]").forEach(item => item.classList.toggle("active", item === node));
@@ -796,6 +861,8 @@ document.querySelectorAll("[data-section]").forEach(node => node.addEventListene
     details.open = true;
     details.scrollIntoView({block: "start", behavior: "smooth"});
   }
+  if (section === "monitor") startMonitoringAutoRefresh();
+  else stopMonitoringAutoRefresh();
 }));
 setSidebarExpanded(!matchMedia("(max-width:760px)").matches);
 applyTheme(store.get("localStorage", "pa_theme") || "light");
