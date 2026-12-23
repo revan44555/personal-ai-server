@@ -122,6 +122,7 @@ test("chat UI script parses and exposes only opt-in tools", () => {
   assert.ok(app.includes("function monitoringCard"), "monitoring is rendered as metric cards");
   assert.ok(app.includes("function setSidebarExpanded"), "sidebar accessibility state is synchronized");
   assert.ok(app.includes('event.key === "Escape"'), "Escape closes the mobile sidebar");
+  assert.ok(app.includes('$("new-btn").addEventListener("click", () => {'), "new-chat action has mobile sidebar handling");
   assert.ok(app.includes("const outcomes = [];"), "chat file errors are reported per file");
   assert.ok(app.includes("Siyahı yenilənmədi"), "RAG refresh errors are visible");
 
