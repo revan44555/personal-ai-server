@@ -116,7 +116,7 @@ MIT. See LICENSE.
 - Tool execution is implemented by an explicit allowlist: get_weather and calculate. No model-generated shell command, arbitrary Python, filesystem operation, or arbitrary URL is executed.
 - Tool arguments are parsed as JSON and checked against exact expected fields. The calculator uses a restricted Python AST visitor; function calls, names, attributes, indexing and oversized expressions are rejected.
 - Weather requests use fixed HTTPS Open-Meteo geocoding and forecast endpoints, short timeouts, redirects disabled, and bounded city input. No user-supplied URL is fetched.
-- POST /tools/execute is Bearer-key protected by the gateway, uses the same per-IP rate limiter, and has a two-request concurrency cap.
+- POST /tools/execute is Bearer-key protected by the gateway, uses the same persistent per-IP SQLite token bucket, and has a two-request concurrency cap.
 - The browser sends tools only when the user enables the opt-in setting. A single response is limited to three tool executions and three tool rounds. Tool output is passed back as data and is not trusted as instructions.
 - Open-Meteo's free API terms restrict use to non-commercial projects and publish request quotas; this integration is intended for personal/non-commercial use.
 
@@ -128,7 +128,7 @@ The authenticated gateway exposes a local hybrid retrieval store:
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | /rag/documents | List indexed documents |
-| POST | /rag/documents | Index a .txt, .md, or .csv document |
+| POST | /rag/documents | Index .txt, .md, .csv, .pdf, .docx, .xlsx, or bounded .zip uploads |
 | POST | /rag/search | Hybrid vector + FTS5 retrieval |
 | DELETE | /rag/documents/{document_id} | Remove a document and its chunks |
 
