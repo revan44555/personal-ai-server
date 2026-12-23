@@ -130,6 +130,7 @@ def create_gateway_app(
         if (not isinstance(tenant_api_keys, dict) or not tenant_api_keys
                 or any(not isinstance(key, str) or len(key) < 32 or not key.strip() for key in tenant_api_keys)
                 or any(not isinstance(tenant, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", tenant)
+                       or tenant.lower() == "legacy"
                        for tenant in tenant_api_keys.values())
                 or len(set(tenant_api_keys.values())) != len(tenant_api_keys)):
             raise ValueError("Tenant API keys must map unique valid tenant IDs to non-empty keys.")
