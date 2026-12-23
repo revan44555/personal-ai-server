@@ -171,8 +171,12 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         async def health(request):
             return web.json_response({"status": "ok"})
 
+        async def auth_echo(request):
+            return web.json_response({"authorization": request.headers.get("Authorization", "")})
+
         upstream_app = web.Application(client_max_size=1024 * 1024)
         upstream_app.router.add_get("/health", health)
+        upstream_app.router.add_get("/v1/auth", auth_echo)
         upstream_app.router.add_get("/v1/models", models)
         upstream_app.router.add_post("/echo", echo)
         upstream_app.router.add_get("/v1/stream", stream)
@@ -316,6 +320,28 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await client.close()
             skills_temp.cleanup()
+
+    async def test_tenant_credential_is_not_forwarded_to_upstream(self):
+        tenant_key = "tenant-secret-0123456789abcdef0123456789abcdef"
+        app = create_gateway_app(
+            str(self.upstream.make_url("/")).rstrip("/"),
+            "upstream-server-secret",
+            rate_limit_db_path=":memory:",
+            tenant_api_keys={tenant_key: "tenant-a"},
+        )
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        try:
+            response = await client.get(
+                "/v1/auth", headers={"Authorization": "Bearer " + tenant_key},
+            )
+            self.assertEqual(response.status, 200)
+            self.assertEqual(
+                (await response.json())["authorization"],
+                "Bearer upstream-server-secret",
+            )
+        finally:
+            await client.close()
 
     async def test_tenant_credentials_load_from_environment_and_replace_legacy_key(self):
         class EmptyRAG:
