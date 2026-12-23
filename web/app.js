@@ -790,6 +790,7 @@ document.querySelectorAll("[data-section]").forEach(node => node.addEventListene
     details.scrollIntoView({block: "start", behavior: "smooth"});
   }
 }));
+setSidebarExpanded(!matchMedia("(max-width:760px)").matches);
 applyTheme(store.get("localStorage", "pa_theme") || "light");
 render(); toBottom(true); checkState();
 setInterval(checkState, 30000);
