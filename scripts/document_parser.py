@@ -167,7 +167,7 @@ def extract_zip_documents(name: str, data: bytes) -> list[tuple[str, bytes]]:
         raise DocumentParseError("ZIP archive is empty.")
     if len(data) > MAX_ZIP_BYTES:
         raise DocumentParseError("ZIP archive exceeds the 1 MB upload limit.")
-    if not data.startswith(b"PK\\x03\\x04"):
+    if not data.startswith(b"PK\x03\x04"):
         raise DocumentParseError("ZIP signature is missing or archive is empty.")
 
     documents: list[tuple[str, bytes]] = []
@@ -180,9 +180,9 @@ def extract_zip_documents(name: str, data: bytes) -> list[tuple[str, bytes]]:
                 raise DocumentParseError("ZIP archive exceeds the 100-entry limit.")
             for entry in entries:
                 raw_name = entry.filename
-                if not raw_name or "\\x00" in raw_name:
+                if not raw_name or "\x00" in raw_name:
                     raise DocumentParseError("ZIP contains an invalid file name.")
-                normalized = raw_name.replace("\\\\", "/")
+                normalized = raw_name.replace("\\", "/")
                 member_path = PurePosixPath(normalized)
                 if (member_path.is_absolute() or ".." in member_path.parts
                         or any(part in {"", "."} for part in member_path.parts)):
