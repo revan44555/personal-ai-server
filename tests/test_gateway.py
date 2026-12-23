@@ -102,9 +102,14 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 200)
 
     async def test_internal_llama_endpoints_are_not_public(self):
-        for path in ("/completion", "/props", "/slots", "/metrics"):
+        for path in ("/completion", "/props", "/slots"):
             response = await self.gateway.get(path)
             self.assertEqual(response.status, 404, path)
+
+    async def test_monitoring_endpoints_require_authentication(self):
+        for path in ("/metrics", "/monitoring"):
+            response = await self.gateway.get(path)
+            self.assertEqual(response.status, 401, path)
 
     async def test_oversized_body_is_rejected(self):
         response = await self.gateway.post("/echo", data=b"123456789")
