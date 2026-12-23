@@ -1,6 +1,8 @@
 import asyncio
 import base64
 import io
+import os
+import tempfile
 import sys
 import zipfile
 import unittest
@@ -11,6 +13,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from gateway import TokenBucketLimiter, create_gateway_app
+from rate_limiter import SQLiteTokenBucketLimiter
 
 
 class FakeClock:
@@ -38,6 +41,54 @@ class LimiterTests(unittest.TestCase):
         for key in ("a", "b", "c"):
             limiter.allow(key)
         self.assertEqual(len(limiter._buckets), 2)
+
+
+class SQLiteLimiterTests(unittest.TestCase):
+    def test_limit_state_survives_limiter_recreation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "limits.sqlite3")
+            clock = FakeClock()
+            first = SQLiteTokenBucketLimiter(path, "private-api-key", 1, 60, clock=clock)
+            self.assertEqual(first.allow("203.0.113.10"), (True, 0.0))
+            first.close()
+
+            second = SQLiteTokenBucketLimiter(path, "private-api-key", 1, 60, clock=clock)
+            try:
+                allowed, retry = second.allow("203.0.113.10")
+                self.assertFalse(allowed)
+                self.assertEqual(retry, 60.0)
+            finally:
+                second.close()
+
+    def test_client_addresses_are_not_stored_in_plaintext(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "limits.sqlite3")
+            limiter = SQLiteTokenBucketLimiter(path, "private-api-key", 2, 60)
+            try:
+                limiter.allow("203.0.113.11")
+                row = limiter._db.execute(
+                    "SELECT client_key FROM rate_limit_buckets"
+                ).fetchone()
+                self.assertNotIn("203.0.113.11", row[0])
+                self.assertEqual(len(row[0]), 64)
+            finally:
+                limiter.close()
+
+    def test_bucket_count_is_bounded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            limiter = SQLiteTokenBucketLimiter(
+                str(Path(directory) / "limits.sqlite3"),
+                "private-api-key", 1, 60, max_clients=2,
+            )
+            try:
+                for address in ("one", "two", "three"):
+                    limiter.allow(address)
+                count = limiter._db.execute(
+                    "SELECT COUNT(*) FROM rate_limit_buckets"
+                ).fetchone()[0]
+                self.assertEqual(count, 2)
+            finally:
+                limiter.close()
 
 
 class GatewayTests(unittest.IsolatedAsyncioTestCase):
@@ -74,6 +125,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         app = create_gateway_app(
             str(self.upstream.make_url("/")).rstrip("/"),
             "test-secret",
+            rate_limit_db_path=":memory:",
             rate_capacity=10,
             rate_period=60,
             max_body_bytes=8,
@@ -132,6 +184,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         app = create_gateway_app(
             str(self.upstream.make_url("/")).rstrip("/"),
             "test-secret",
+            rate_limit_db_path=":memory:",
             max_body_bytes=1024,
         )
         client = TestClient(TestServer(app))
@@ -163,6 +216,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         app = create_gateway_app(
             str(self.upstream.make_url("/")).rstrip("/"),
             "test-secret",
+            rate_limit_db_path=":memory:",
             rag_store=fake,
         )
         client = TestClient(TestServer(app))
@@ -200,6 +254,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         app = create_gateway_app(
             str(self.upstream.make_url("/")).rstrip("/"),
             "test-secret",
+            rate_limit_db_path=":memory:",
             rag_store=fake,
         )
         client = TestClient(TestServer(app))
@@ -225,6 +280,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         app = create_gateway_app(
             str(self.upstream.make_url("/")).rstrip("/"),
             "test-secret",
+            rate_limit_db_path=":memory:",
             rate_capacity=1,
             rate_period=60,
         )
