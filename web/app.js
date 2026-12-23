@@ -745,10 +745,7 @@ $("new-btn").addEventListener("click", () => {
   open_(current.messages.length ? newChat() : current);
   $("input").focus();
 });
-$("history-btn").addEventListener("click", () => {
-  if (matchMedia("(max-width:760px)").matches) closeSidebar();
-  listChats(); $("history").showModal();
-});
+// Recent-history controls are created dynamically by renderRecentChats().
 $("close-history").addEventListener("click", () => $("history").close());
 $("export-btn").addEventListener("click", () => {
   const text = current.messages.map(m => (m.role === "user" ? "## Sən\n\n" : "## AI\n\n") + content(m)).join("\n\n");
