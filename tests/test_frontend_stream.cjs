@@ -106,6 +106,18 @@ test("chat UI script parses and exposes only opt-in tools", () => {
   assert.match(app, /get_weather/);
   assert.match(app, /calculate/);
   assert.match(api, /\/tools\/execute/);
+  assert.ok(api.includes("consumeSSEStream(res.body"), "API uses its injected SSE parser");
+  const css = fs.readFileSync(path.join(__dirname, "../web/style.css"), "utf8");
+  assert.match(html, /data-theme="light"/);
+  assert.match(html, /id="sidebar-close"/);
+  assert.match(html, /id="sidebar-toggle"/);
+  assert.match(html, /data-section="knowledge"/);
+  assert.match(css, /html\\[data-theme="dark"\\]/);
+  assert.match(css, /html\\[data-theme="teal"\\]/);
+  assert.match(css, /--bg:#0d191b/);
+  assert.ok(!app.includes("Nə haqqında danışaq?"), "empty chat does not show a prompt card");
+  assert.ok(app.includes("Kopyalama alınmadı"), "clipboard failures are visible");
+  assert.ok(app.includes("fayl indeksləndi"), "RAG reports per-file outcomes");
   assert.match(app, /toolCount >= 3/);
   assert.match(html, /id="rag"/);
   assert.match(html, /id="monitor-output"/);
