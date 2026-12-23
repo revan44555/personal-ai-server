@@ -129,6 +129,9 @@ test("chat UI script parses and exposes only opt-in tools", () => {
   assert.ok(html.includes('class="monitor-grid"'), "monitoring has a card container");
 
   assert.ok(app.includes("fayl indeksləndi"), "RAG reports per-file outcomes");
+  assert.ok(app.includes("bytesToBase64"), "RAG binary documents are encoded before upload");
+  assert.ok(app.includes('body: JSON.stringify({name: file.name, content_base64})'), "RAG sends original file bytes to the parser endpoint");
+  assert.match(html, /\.pdf,\.docx,\.xlsx/);
   assert.match(app, /toolCount >= 3/);
   assert.match(html, /id="rag"/);
   assert.match(html, /id="monitor-output"/);
