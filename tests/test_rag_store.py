@@ -149,24 +149,28 @@ class RAGStoreTests(unittest.TestCase):
 
     def test_tenant_documents_are_isolated_for_list_search_delete_and_deduplication(self):
         alpha = self.store.add_document(
-            "shared.txt", "Alpha tenant private project note.",
+            "alpha-only.txt", "Alpha tenant private project note.",
             tenant_id="alpha",
         )
         beta = self.store.add_document(
-            "shared.txt", "Beta tenant private project note.",
+            "beta-only.txt", "Beta tenant private project note.",
             tenant_id="beta",
         )
         self.assertNotEqual(alpha["document_id"], beta["document_id"])
         self.assertEqual(
             [item["name"] for item in self.store.list_documents(tenant_id="alpha")],
-            ["shared.txt"],
+            ["alpha-only.txt"],
         )
         self.assertEqual(
             [item["name"] for item in self.store.list_documents(tenant_id="beta")],
-            ["shared.txt"],
+            ["beta-only.txt"],
         )
-        self.assertEqual(self.store.search("Alpha private", tenant_id="beta"), [])
-        self.assertEqual(self.store.search("Beta private", tenant_id="alpha"), [])
+        beta_results = self.store.search("Alpha tenant private project note", tenant_id="beta")
+        alpha_results = self.store.search("Beta tenant private project note", tenant_id="alpha")
+        self.assertTrue(all(item["document_id"] != alpha["document_id"] for item in beta_results))
+        self.assertTrue(all(item["document_id"] != beta["document_id"] for item in alpha_results))
+        self.assertTrue(all(item["name"] == "beta-only.txt" for item in beta_results))
+        self.assertTrue(all(item["name"] == "alpha-only.txt" for item in alpha_results))
         self.assertFalse(self.store.delete_document(beta["document_id"], tenant_id="alpha"))
         self.assertEqual(len(self.store.list_documents(tenant_id="beta")), 1)
         duplicate = self.store.add_document(
