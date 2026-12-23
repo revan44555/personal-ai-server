@@ -19,9 +19,9 @@ Do not describe the service as a fully managed production multi-tenant platform.
 
 | Area | Current protection | Remaining limitation |
 | --- | --- | --- |
-| Gateway | Bearer-key check, request-size cap, concurrency cap, persistent SQLite rate limit | One shared credential; no tenant authorization |
-| RAG | SQLite storage, bounded document sizes, file permissions, hybrid retrieval | Shared corpus; retrieved text can still influence model output despite prompt separation |
-| Imported Skills | ZIP path/size/ratio checks; scripts are not executed by the application | Skill content is untrusted reference material, not a sandboxed workflow |
+| Gateway | Bearer-key check, request-size cap, concurrency cap, persistent SQLite rate limit; optional static tenant credential map | No persistent account/key registry, revocation API, or tenant-wide usage accounting |
+| RAG | SQLite storage, bounded document sizes, file permissions, hybrid retrieval; tenant-scoped list/add/search/delete in tenant mode | Legacy default mode is shared; retrieved text can still influence model output despite prompt separation |
+| Imported Skills | ZIP path/size/ratio checks; scripts are inert; tenant-specific directories with owner-only permissions in tenant mode | Legacy default mode is shared; Skill content is untrusted reference material, not a sandboxed workflow |
 | Document parsing | PDF/DOCX/XLSX input and archive limits | Parser libraries run in the application process; no OS sandbox or resource cgroup |
 | Tools | Explicit tool allowlist and bounded arguments | Tool results remain external data and must not be treated as instructions |
 | Tunnel | Gateway authentication and rate limiting | Public exposure still depends on tunnel provider, TLS configuration, secret handling, and operator controls |
