@@ -56,10 +56,21 @@ def copy_sqlite_database(source: str | Path, destination: str | Path, *, replace
         if replace:
             os.replace(temp_path, dst)
         else:
-            # Hard-link publication is atomic and refuses to overwrite a file
-            # created after the initial existence check.
-            os.link(temp_path, dst, follow_symlinks=False)
-            temp_path.unlink()
+            # Reserve the final path atomically, then publish by same-directory
+            # rename. This avoids relying on hard-link support from mounted filesystems.
+            flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
+            if hasattr(os, "O_NOFOLLOW"):
+                flags |= os.O_NOFOLLOW
+            reserved_fd = os.open(dst, flags, 0o600)
+            os.close(reserved_fd)
+            try:
+                os.replace(temp_path, dst)
+            except Exception:
+                try:
+                    dst.unlink()
+                except FileNotFoundError:
+                    pass
+                raise
         os.chmod(dst, 0o600)
     except Exception:
         try:
