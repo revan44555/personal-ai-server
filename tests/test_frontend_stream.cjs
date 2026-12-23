@@ -117,6 +117,11 @@ test("chat UI script parses and exposes only opt-in tools", () => {
   assert.match(css, /--bg:#0d191b/);
   assert.ok(!app.includes("Nə haqqında danışaq?"), "empty chat does not show a prompt card");
   assert.ok(app.includes("Kopyalama alınmadı"), "clipboard failures are visible");
+  assert.ok(app.includes("function appendInline"), "Markdown inline renderer is present");
+  assert.ok(app.includes('link.rel = "noopener noreferrer"'), "external Markdown links use safe rel attributes");
+  assert.ok(app.includes("function monitoringCard"), "monitoring is rendered as metric cards");
+  assert.ok(html.includes('class="monitor-grid"'), "monitoring has a card container");
+
   assert.ok(app.includes("fayl indeksləndi"), "RAG reports per-file outcomes");
   assert.match(app, /toolCount >= 3/);
   assert.match(html, /id="rag"/);
