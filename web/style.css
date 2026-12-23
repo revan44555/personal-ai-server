@@ -105,7 +105,15 @@ dialog button.primary{background:var(--text);border-color:var(--text);color:var(
 #chats li button:first-child{flex:1;min-width:0;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #chats li.on button:first-child{border-color:var(--accent)}
 #rag-documents li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
-#monitor-output{max-height:260px;overflow:auto;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+#monitor-output.monitor-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:9px;max-height:390px;overflow:auto;padding:4px 0}
+.monitor-card{min-width:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2)}
+.monitor-label{color:var(--muted);font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+.monitor-value{display:block;margin:5px 0;font-size:20px;letter-spacing:-.035em;overflow-wrap:anywhere}
+.monitor-detail{display:block;color:var(--muted);font-size:11px;overflow-wrap:anywhere}
+.monitor-progress{display:block;width:100%;height:6px;margin-top:10px;accent-color:var(--accent)}
+.monitor-updated,.monitor-empty,.monitor-error{grid-column:1/-1;margin:4px 0;color:var(--muted);font-size:12px}
+.monitor-error{color:var(--danger)}
+
 .hint{margin:4px 0 10px;color:var(--muted);font-size:13px}
 .skill-item{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin:8px 0;padding:12px;border:1px solid var(--line);border-radius:10px}
 .skill-details{min-width:0;flex:1}.skill-details p{margin:4px 0;color:var(--muted);font-size:13px;overflow-wrap:anywhere}.skill-details small{color:var(--muted);font-size:11px}
