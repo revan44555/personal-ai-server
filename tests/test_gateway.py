@@ -208,6 +208,24 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 200)
         self.assertEqual((await response.json())["data"][0]["id"], "test-model")
 
+    async def test_all_sensitive_route_groups_require_bearer_key(self):
+        protected_requests = (
+            ("GET", "/rag/documents"),
+            ("GET", "/rag/search"),
+            ("GET", "/skills"),
+            ("GET", "/monitoring"),
+            ("GET", "/metrics"),
+            ("POST", "/tools/execute"),
+        )
+        for method, path in protected_requests:
+            with self.subTest(method=method, path=path):
+                response = await self.gateway.request(method, path)
+                self.assertEqual(response.status, 401)
+                response = await self.gateway.request(
+                    method, path, headers={"Authorization": "Bearer wrong"}
+                )
+                self.assertEqual(response.status, 401)
+
     async def test_health_is_available_without_api_key(self):
         response = await self.gateway.get("/health")
         self.assertEqual(response.status, 200)
