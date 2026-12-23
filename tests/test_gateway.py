@@ -431,18 +431,24 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             accepted = await client.get("/rag/documents", headers=headers)
             self.assertEqual(accepted.status, 200)
             self.assertEqual((await accepted.json())["documents"], [{"tenant": "tenant_registry"}])
+            invalid = await client.post(
+                "/rag/documents", json={"name": "missing-content.txt"},
+                headers={"Authorization": "Bearer " + created["api_key"]},
+            )
+            self.assertEqual(invalid.status, 400)
 
             admin = TenantCredentialStore(db_path, hmac_key)
             try:
                 usage = admin.usage_summary("tenant_registry")
                 self.assertEqual(len(usage), 1)
                 self.assertEqual(usage[0]["category"], "rag")
-                self.assertEqual(usage[0]["request_count"], 1)
+                self.assertEqual(usage[0]["request_count"], 2)
                 audit = admin.list_audit_events("tenant_registry")
-                self.assertEqual(len(audit), 1)
+                self.assertEqual(len(audit), 2)
                 self.assertEqual(audit[0]["category"], "rag")
-                self.assertEqual(audit[0]["method"], "GET")
-                self.assertEqual(audit[0]["status_code"], 200)
+                self.assertEqual(audit[0]["method"], "POST")
+                self.assertEqual(audit[0]["status_code"], 400)
+                self.assertEqual(audit[1]["status_code"], 200)
                 self.assertTrue(admin.revoke(created["credential_id"]))
             finally:
                 admin.close()
