@@ -649,6 +649,9 @@ document.querySelectorAll("[data-section]").forEach(node => node.addEventListene
   if (section === "chat") { if ($("settings").open) $("settings").close(); return; }
   const details = $("section-" + section);
   $("settings").showModal();
+  if (section === "knowledge") refreshRagDocuments().catch(error => { $("rag-status").textContent = error.message; });
+  if (section === "skills") refreshSkills().catch(error => { $("skill-status").textContent = error.message; });
+  if (section === "monitor") refreshMonitoring();
   if (details) {
     details.open = true;
     details.scrollIntoView({block: "start", behavior: "smooth"});
