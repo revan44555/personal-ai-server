@@ -60,6 +60,17 @@ button:disabled{opacity:.55;cursor:wait}
 .msg.user .body{max-width:min(82%,680px);padding:11px 15px;border-radius:16px;background:var(--user)}
 .msg pre{max-width:100%;overflow:auto;margin:10px 0;padding:14px;border:1px solid var(--line);border-radius:11px;background:var(--surface-2);white-space:pre;font-size:13px}
 .msg code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.92em}
+.msg .body>p{margin:0 0 12px}.msg .body>p:last-child{margin-bottom:0}
+.msg .body h1,.msg .body h2,.msg .body h3,.msg .body h4{margin:18px 0 8px;line-height:1.25;letter-spacing:-.025em}
+.msg .body h1{font-size:1.55em}.msg .body h2{font-size:1.32em}.msg .body h3{font-size:1.12em}
+.msg .body ul,.msg .body ol{padding-left:24px;margin:8px 0 12px}
+.msg .body li{padding:2px 0}
+.msg .body blockquote{margin:10px 0;padding:4px 14px;border-left:3px solid var(--accent);color:var(--text-soft)}
+.msg .body a{color:var(--accent-strong);text-decoration:underline;text-underline-offset:3px}
+.msg .body table{display:block;max-width:100%;overflow:auto;border-collapse:collapse;margin:12px 0;font-size:13px}
+.msg .body th,.msg .body td{padding:8px 11px;border:1px solid var(--line);text-align:left;vertical-align:top}
+.msg .body th{background:var(--surface-2);font-weight:650}
+
 .meta{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-top:7px;color:var(--muted);font-size:12px}
 .meta button,pre+button{min-height:30px;padding:3px 10px;font-size:12px}
 .error{color:var(--danger)}
