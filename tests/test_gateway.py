@@ -343,6 +343,66 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await client.close()
 
+    async def test_persistent_tenant_credential_can_be_revoked_without_gateway_restart(self):
+        from tenant_credentials import TenantCredentialStore
+
+        temp = tempfile.TemporaryDirectory()
+        db_path = str(Path(temp.name) / "credentials.sqlite3")
+        hmac_key = "credential-hmac-secret-at-least-32-characters"
+        seed = TenantCredentialStore(db_path, hmac_key)
+        created = seed.create("tenant_registry")
+        seed.close()
+
+        class EmptyRAG:
+            def list_documents(self, *, tenant_id="legacy"):
+                return [{"tenant": tenant_id}]
+
+        skills = SkillsManager(Path(temp.name) / "skills")
+        with patch.dict(os.environ, {
+            "TENANT_CREDENTIAL_DB_PATH": db_path,
+            "TENANT_CREDENTIAL_HMAC_KEY": hmac_key,
+        }, clear=False):
+            app = create_gateway_app(
+                str(self.upstream.make_url("/")).rstrip("/"),
+                "upstream-server-secret",
+                rate_limit_db_path=":memory:",
+                rag_store=EmptyRAG(),
+                skills_manager=skills,
+            )
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        try:
+            headers = {"Authorization": "Bearer " + created["api_key"]}
+            accepted = await client.get("/rag/documents", headers=headers)
+            self.assertEqual(accepted.status, 200)
+            self.assertEqual((await accepted.json())["documents"], [{"tenant": "tenant_registry"}])
+
+            admin = TenantCredentialStore(db_path, hmac_key)
+            try:
+                self.assertTrue(admin.revoke(created["credential_id"]))
+            finally:
+                admin.close()
+
+            rejected = await client.get("/rag/documents", headers=headers)
+            self.assertEqual(rejected.status, 401)
+        finally:
+            await client.close()
+            temp.cleanup()
+
+    async def test_persistent_registry_and_static_tenant_map_cannot_be_enabled_together(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.dict(os.environ, {
+                "TENANT_CREDENTIAL_DB_PATH": str(Path(directory) / "credentials.sqlite3"),
+                "TENANT_CREDENTIAL_HMAC_KEY": "credential-hmac-secret-at-least-32-characters",
+                "TENANT_API_KEYS_JSON": '{"tenant-secret-0123456789abcdef0123456789abcdef":"tenant_a"}',
+            }, clear=False):
+                with self.assertRaises(ValueError):
+                    create_gateway_app(
+                        str(self.upstream.make_url("/")).rstrip("/"),
+                        "upstream-server-secret",
+                        rate_limit_db_path=":memory:",
+                    )
+
     async def test_tenant_credentials_load_from_environment_and_replace_legacy_key(self):
         class EmptyRAG:
             def list_documents(self, *, tenant_id="legacy"):
