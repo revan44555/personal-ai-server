@@ -333,6 +333,64 @@ async function importSkill() {
   }
 }
 
+
+async function installRecommendedSkills() {
+  const node = $("skill-install-all");
+  node.disabled = true;
+  $("skill-status").textContent = "Tövsiyə olunan 7 skill GitHub-dan yoxlanılır və quraşdırılır…";
+  try {
+    const response = await fetch("/skills/install-recommended", {
+      method: "POST", headers: headers(), body: JSON.stringify({repo: "anthropics/skills", ref: "main"})
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "Avtomatik quraşdırma uğursuz oldu.");
+    $("skill-status").textContent = payload.installed.length + " quraşdırıldı, " +
+      payload.skipped.length + " artıq var, " + payload.failed.length + " xəta.";
+    if (payload.failed.length) $("skill-status").textContent += " " +
+      payload.failed.map(item => item.name + ": " + item.error).join("; ");
+    await refreshSkills();
+  } catch (error) { $("skill-status").textContent = error.message; }
+  finally { node.disabled = false; }
+}
+
+async function exportSkillsZip() {
+  const node = $("skill-export");
+  node.disabled = true;
+  try {
+    const response = await fetch("/skills/export.zip", {headers: headers()});
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.error || "ZIP ixracı uğursuz oldu.");
+    }
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement("a");
+    link.href = url; link.download = "agent-skills.zip"; link.click();
+    URL.revokeObjectURL(url);
+    $("skill-status").textContent = "Skill-lər ZIP arxivinə yığıldı.";
+  } catch (error) { $("skill-status").textContent = error.message; }
+  finally { node.disabled = false; }
+}
+
+async function importSkillsZip() {
+  const file = $("skill-zip").files[0];
+  if (!file) return;
+  if (file.size > 16 * 1024 * 1024) {
+    $("skill-status").textContent = "ZIP faylı 16 MiB limitini keçir.";
+    $("skill-zip").value = ""; return;
+  }
+  const node = $("skill-zip");
+  node.disabled = true;
+  $("skill-status").textContent = "ZIP yoxlanılır və import edilir…";
+  try {
+    const response = await fetch("/skills/import-zip", {method: "POST", headers: headers(), body: file});
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "ZIP import edilə bilmədi.");
+    $("skill-status").textContent = payload.count + " skill ZIP-dən import edildi: " + payload.imported.join(", ");
+    await refreshSkills();
+  } catch (error) { $("skill-status").textContent = error.message; }
+  finally { node.disabled = false; node.value = ""; }
+}
+
 async function indexRagFiles() {
   const files = [...$("rag-files").files];
   if (!files.length) {
@@ -483,6 +541,9 @@ $("input").addEventListener("keydown", e => {
 $("attach").addEventListener("click", () => $("file").click());
 $("rag-add").addEventListener("click", indexRagFiles);
 $("skill-import").addEventListener("click", importSkill);
+$("skill-install-all").addEventListener("click", installRecommendedSkills);
+$("skill-export").addEventListener("click", exportSkillsZip);
+$("skill-zip").addEventListener("change", importSkillsZip);
 $("monitor-refresh").addEventListener("click", refreshMonitoring);
 $("file").addEventListener("change", async e => { await addFiles([...e.target.files]); e.target.value = ""; });
 $("new-btn").addEventListener("click", () => { open_(current.messages.length ? newChat() : current); $("input").focus(); });

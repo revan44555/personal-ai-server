@@ -49,14 +49,22 @@
   <ul id="rag-documents"></ul>
   <hr>
   <h3>Agent Skills</h3>
-  <p class="hint">Skill-lər tapşırığa uyğun təlimatları modelə verir. Yalnız etibar etdiyin mənbələrdən quraşdır; təlimatlar model kontekstinə ötürülür, skriptlər isə icra edilmir.</p>
+  <p class="hint">Skill-lər tapşırığa uyğun təlimatları modelə verir. Tövsiyə olunanları avtomatik quraşdır, ZIP arxivinə yığ və ya ZIP-dən bərpa et. Yalnız etibar etdiyin mənbələrdən quraşdır; skriptlər icra edilmir.</p>
   <label for="skill-repo">GitHub repository</label>
   <input id="skill-repo" type="text" value="anthropics/skills" autocomplete="off">
   <label for="skill-path">Skill qovluğunun yolu</label>
   <input id="skill-path" type="text" placeholder="skills/pdf" autocomplete="off">
   <label for="skill-ref">Branch / tag / commit</label>
   <input id="skill-ref" type="text" value="main" autocomplete="off">
-  <button id="skill-import" type="button">GitHub-dan quraşdır</button>
+  <div class="row">
+    <button id="skill-install-all" type="button">Tövsiyə olunanları avtomatik quraşdır</button>
+    <button id="skill-import" type="button">Bir skill quraşdır</button>
+  </div>
+  <div class="row">
+    <button id="skill-export" type="button">Hamısını ZIP et</button>
+    <label class="check" for="skill-zip">ZIP-dən import et</label>
+    <input id="skill-zip" type="file" accept=".zip,application/zip">
+  </div>
   <p id="skill-status" role="status" aria-live="polite"></p>
   <ul id="skill-list"></ul>
   <h3>GPU və server monitorinqi</h3>

@@ -4,8 +4,11 @@ Imported scripts are stored as inert text. This application never executes skill
 """
 from __future__ import annotations
 
+import io
 import json
 import re
+import stat
+import zipfile
 import shutil
 import tempfile
 from pathlib import Path, PurePosixPath
@@ -283,6 +286,128 @@ class SkillsManager:
             "license": metadata.get("license", ""), "enabled": True,
             "instruction_chars": len(body), "files": len(selected),
         }
+
+
+    def install_recommended(self, repository: str = "anthropics/skills", ref: str = "main") -> dict[str, Any]:
+        """Install a curated set of portable skills; safe to call repeatedly."""
+        catalog = ("skills/frontend-design", "skills/webapp-testing", "skills/pdf",
+                   "skills/docx", "skills/pptx", "skills/xlsx", "skills/skill-creator")
+        installed, skipped, failed = [], [], []
+        existing = {item["name"] for item in self.list_skills()}
+        for path in catalog:
+            name = path.rsplit("/", 1)[-1]
+            if name in existing:
+                skipped.append(name)
+                continue
+            try:
+                result = self.import_github(repository, path, ref)
+                installed.append(result["name"])
+                existing.add(result["name"])
+            except SkillError as exc:
+                failed.append({"name": name, "error": str(exc)[:240]})
+        return {"installed": installed, "skipped": skipped, "failed": failed}
+
+    def export_zip(self) -> bytes:
+        """Export the complete installed skill library as a portable ZIP."""
+        selected = sorted(item["name"] for item in self.list_skills())
+        if not selected:
+            raise SkillError("No installed skills are available to export.")
+        buffer = io.BytesIO()
+        total = 0
+        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for name in selected:
+                folder = self._folder(name)
+                for item in folder.rglob("*"):
+                    if item.is_symlink():
+                        raise SkillError("Refusing to export symbolic links.")
+                    if not item.is_file() or item.name.endswith(".tmp"):
+                        continue
+                    relative = _safe_relative(item.relative_to(folder).as_posix())
+                    data = item.read_bytes()
+                    if len(data) > _MAX_FILE:
+                        raise SkillError("A skill resource exceeds the export file limit.")
+                    total += len(data)
+                    if total > 16 * 1024 * 1024:
+                        raise SkillError("Skill export exceeds the 16 MiB limit.")
+                    archive.writestr(name + "/" + relative, data)
+        result = buffer.getvalue()
+        if len(result) > 16 * 1024 * 1024:
+            raise SkillError("ZIP export exceeds the 16 MiB download limit.")
+        return result
+
+    def import_zip(self, data: bytes) -> dict[str, Any]:
+        """Import skills from ZIP without extracting arbitrary paths or executing scripts."""
+        if not isinstance(data, (bytes, bytearray)) or not data or len(data) > 16 * 1024 * 1024:
+            raise SkillError("ZIP upload must be between 1 byte and 16 MiB.")
+        try:
+            archive = zipfile.ZipFile(io.BytesIO(data))
+        except (zipfile.BadZipFile, OSError) as exc:
+            raise SkillError("Uploaded file is not a valid ZIP archive.") from exc
+        with archive:
+            infos = [info for info in archive.infolist() if not info.is_dir()]
+            if not infos or len(infos) > _MAX_SKILLS * _MAX_FILES:
+                raise SkillError("ZIP archive is empty or contains too many files.")
+            grouped: dict[str, list[tuple[str, zipfile.ZipInfo]]] = {}
+            total = 0
+            for info in infos:
+                parts = PurePosixPath(_safe_relative(info.filename)).parts
+                if len(parts) < 2:
+                    raise SkillError("Each skill must be inside its own named directory.")
+                name = parts[0]
+                if not _valid_name(name) or name in _RESERVED_NAMES:
+                    raise SkillError("ZIP contains an invalid skill directory name.")
+                mode = (info.external_attr >> 16) & 0xFFFF
+                if stat.S_ISLNK(mode):
+                    raise SkillError("ZIP symbolic links are not allowed.")
+                relative = _safe_relative(PurePosixPath(*parts[1:]).as_posix())
+                suffix = Path(relative).suffix.lower()
+                if relative not in {"SKILL.md", "LICENSE", "LICENSE.txt", "NOTICE", "NOTICE.md", ".skill-state.json"} and suffix not in _TEXT_SUFFIXES:
+                    raise SkillError("ZIP contains an unsupported resource type.")
+                if info.file_size < 0 or info.file_size > _MAX_FILE:
+                    raise SkillError("A ZIP resource exceeds the 512 KiB file limit.")
+                total += info.file_size
+                if total > 16 * 1024 * 1024:
+                    raise SkillError("ZIP uncompressed content exceeds the 16 MiB limit.")
+                grouped.setdefault(name, []).append((relative, info))
+            existing = {item["name"] for item in self.list_skills()}
+            duplicates = existing.intersection(grouped)
+            if duplicates:
+                raise SkillError("Already installed: " + ", ".join(sorted(duplicates)))
+            if len(grouped) > _MAX_SKILLS or len(existing) + len(grouped) > _MAX_SKILLS:
+                raise SkillError("The skill library is limited to 100 skills.")
+            staged: list[tuple[Path, Path]] = []
+            promoted: list[Path] = []
+            try:
+                for name, entries in grouped.items():
+                    if len(entries) > _MAX_FILES or sum(info.file_size for _, info in entries) > _MAX_TOTAL:
+                        raise SkillError("Skill exceeds its file-count or 4 MiB limit: " + name)
+                    staging = Path(tempfile.mkdtemp(prefix=".skill-zip-", dir=self.root))
+                    staged.append((staging, self._folder(name)))
+                    for relative, info in entries:
+                        content = archive.read(info)
+                        if len(content) != info.file_size:
+                            raise SkillError("ZIP resource size mismatch.")
+                        try:
+                            decoded = content.decode("utf-8")
+                        except UnicodeDecodeError:
+                            continue
+                        target = staging.joinpath(*PurePosixPath(relative).parts)
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_text(decoded, encoding="utf-8")
+                    metadata, _ = _read_skill(staging, require_folder_match=False)
+                    if metadata["name"] != name:
+                        raise SkillError("Skill name must match ZIP directory: " + name)
+                for staging, destination in staged:
+                    staging.replace(destination)
+                    promoted.append(destination)
+            except Exception:
+                for staging, _ in staged:
+                    if staging.exists():
+                        shutil.rmtree(staging, ignore_errors=True)
+                for destination in promoted:
+                    shutil.rmtree(destination, ignore_errors=True)
+                raise
+        return {"imported": sorted(grouped), "count": len(grouped)}
 
     def activate(self, query: str, *, limit: int = 2) -> dict[str, Any]:
         """Select enabled skills by lightweight lexical relevance and load their instructions."""

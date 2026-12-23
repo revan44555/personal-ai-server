@@ -139,8 +139,9 @@ def create_gateway_app(
 
     @web.middleware
     async def security_middleware(request: web.Request, handler):
-        if request.content_length is not None and request.content_length > max_body_bytes:
-            raise web.HTTPRequestEntityTooLarge(max_size=max_body_bytes,
+        body_limit = 16 * 1024 * 1024 if request.path == "/skills/import-zip" else max_body_bytes
+        if request.content_length is not None and request.content_length > body_limit:
+            raise web.HTTPRequestEntityTooLarge(max_size=body_limit,
                                                 actual_size=request.content_length)
         if request.path == "/health":
             return await handler(request)
@@ -183,6 +184,46 @@ def create_gateway_app(
                 {"skills": skills_manager.list_skills()},
                 headers={"Cache-Control": "no-store"},
             )
+
+
+        if request.path == "/skills/install-recommended":
+            if request.method != "POST":
+                raise web.HTTPMethodNotAllowed(request.method, ["POST"])
+            try:
+                payload = await request.json()
+            except (ValueError, web.HTTPException) as exc:
+                raise web.HTTPBadRequest(text='{"error":"invalid JSON body"}', content_type="application/json") from exc
+            if not isinstance(payload, dict) or set(payload) - {"repo", "ref"}:
+                raise web.HTTPBadRequest(text='{"error":"expected optional repo and ref"}', content_type="application/json")
+            repo, ref = payload.get("repo", "anthropics/skills"), payload.get("ref", "main")
+            if not isinstance(repo, str) or not isinstance(ref, str):
+                raise web.HTTPBadRequest(text='{"error":"repo and ref must be strings"}', content_type="application/json")
+            try:
+                result = await asyncio.to_thread(skills_manager.install_recommended, repo, ref)
+            except SkillError as exc:
+                raise web.HTTPBadRequest(text=json.dumps({"error": str(exc)}), content_type="application/json") from exc
+            return web.json_response(result, headers={"Cache-Control": "no-store"})
+
+        if request.path == "/skills/export.zip":
+            if request.method != "GET":
+                raise web.HTTPMethodNotAllowed(request.method, ["GET"])
+            try:
+                archive = await asyncio.to_thread(skills_manager.export_zip)
+            except SkillError as exc:
+                raise web.HTTPBadRequest(text=json.dumps({"error": str(exc)}), content_type="application/json") from exc
+            return web.Response(body=archive, content_type="application/zip",
+                                headers={"Content-Disposition": 'attachment; filename="agent-skills.zip"',
+                                         "Cache-Control": "no-store"})
+
+        if request.path == "/skills/import-zip":
+            if request.method != "POST":
+                raise web.HTTPMethodNotAllowed(request.method, ["POST"])
+            try:
+                archive = await request.read()
+                result = await asyncio.to_thread(skills_manager.import_zip, archive)
+            except SkillError as exc:
+                raise web.HTTPBadRequest(text=json.dumps({"error": str(exc)[:300]}), content_type="application/json") from exc
+            return web.json_response(result, status=201, headers={"Cache-Control": "no-store"})
 
         if request.path == "/skills/import":
             if request.method != "POST":

@@ -85,6 +85,34 @@ class SkillsManagerTests(unittest.TestCase):
         active = self.manager.activate("sənəd yarat")
         self.assertEqual(active["skills"][0]["name"], "pdf")
 
+
+    def test_recommended_install_skips_existing_and_installs_rest(self):
+        folder = self.write_skill("pdf", skill_text("pdf"))
+        with mock.patch.object(self.manager, "import_github") as importer:
+            importer.side_effect = lambda repo, path, ref: {"name": path.rsplit("/", 1)[-1]}
+            result = self.manager.install_recommended()
+        self.assertIn("pdf", result["skipped"])
+        self.assertEqual(len(result["installed"]), 6)
+        self.assertEqual(importer.call_count, 6)
+
+    def test_zip_export_import_round_trip(self):
+        self.write_skill("demo", skill_text("demo"))
+        target = SkillsManager(Path(self.temp.name) / "other")
+        result = target.import_zip(self.manager.export_zip())
+        self.assertEqual(result["imported"], ["demo"])
+        self.assertEqual(target.list_skills()[0]["name"], "demo")
+
+    def test_zip_import_rejects_traversal_and_existing_skills(self):
+        import io, zipfile
+        bad = io.BytesIO()
+        with zipfile.ZipFile(bad, "w") as archive:
+            archive.writestr("../escape/SKILL.md", skill_text("escape"))
+        with self.assertRaises(SkillError):
+            self.manager.import_zip(bad.getvalue())
+        self.write_skill("demo")
+        with self.assertRaises(SkillError):
+            self.manager.import_zip(self.manager.export_zip())
+
     def test_github_import_fetches_skill_and_resources_but_never_runs_scripts(self):
         body = skill_text()
         reference = "# PDF reference\nUse pypdf for merging.\n"

@@ -74,6 +74,19 @@ class SkillsGatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 200)
         self.assertTrue((await response.json())["deleted"])
 
+
+    async def test_recommended_and_zip_routes(self):
+        with mock.patch.object(self.skills, "install_recommended", return_value={
+            "installed": ["pdf"], "skipped": [], "failed": []
+        }):
+            response = await self.client.post("/skills/install-recommended", headers=self.headers, json={})
+        self.assertEqual(response.status, 200)
+        response = await self.client.get("/skills/export.zip", headers=self.headers)
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.headers["Content-Type"], "application/zip")
+        response = await self.client.post("/skills/import-zip", headers=self.headers, data=b"not a zip")
+        self.assertEqual(response.status, 400)
+
     async def test_import_route_validates_payload_and_returns_skill(self):
         expected = {
             "name": "pdf", "description": "Create and read PDF documents.",
