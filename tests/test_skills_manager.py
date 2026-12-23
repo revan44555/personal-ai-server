@@ -80,6 +80,18 @@ class SkillsManagerTests(unittest.TestCase):
         self.assertEqual(active["skills"][0]["name"], "demo")
         self.assertIn("Use this workflow", active["skills"][0]["instructions"])
 
+    def test_weighted_ranking_prefers_skill_name_over_generic_description(self):
+        self.write_skill("pdf", skill_text("pdf", "Create and manage documents."))
+        self.write_skill("xlsx", skill_text("xlsx", "Create and manage documents."))
+        active = self.manager.activate("xlsx document")
+        self.assertEqual(active["skills"][0]["name"], "xlsx")
+
+    def test_alias_ranking_finds_spreadsheet_skill(self):
+        self.write_skill("pdf", skill_text("pdf", "Create and read PDF documents."))
+        self.write_skill("xlsx", skill_text("xlsx", "Work with formulas and workbook data."))
+        active = self.manager.activate("spreadsheet formulas")
+        self.assertEqual(active["skills"][0]["name"], "xlsx")
+
     def test_matches_common_azerbaijani_document_terms(self):
         self.write_skill("pdf", skill_text("pdf", "Create and read PDF documents."))
         active = self.manager.activate("sənəd yarat")
