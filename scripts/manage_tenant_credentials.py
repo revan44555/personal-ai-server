@@ -28,6 +28,10 @@ def main(argv: list[str] | None = None) -> int:
     revoke.add_argument("credential_id", help="Credential ID returned by add/list.")
     listing = sub.add_parser("list", help="List credential metadata without revealing API keys.")
     listing.add_argument("--tenant", help="Optionally filter by tenant ID.")
+    usage = sub.add_parser("usage", help="Show daily tenant request counts by service category.")
+    usage.add_argument("--tenant", help="Optionally filter by tenant ID.")
+    usage.add_argument("--since", help="First UTC date to include (YYYY-MM-DD).")
+    usage.add_argument("--until", help="Last UTC date to include (YYYY-MM-DD).")
     args = parser.parse_args(argv)
 
     hmac_key = os.environ.get("TENANT_CREDENTIAL_HMAC_KEY", "")
@@ -45,8 +49,13 @@ def main(argv: list[str] | None = None) -> int:
                 print("Credential not found or already revoked.", file=sys.stderr)
                 return 1
             print("Credential revoked.")
-        else:
+        elif args.command == "list":
             print(json.dumps(store.list_credentials(args.tenant), ensure_ascii=False, indent=2))
+        else:
+            print(json.dumps(
+                store.usage_summary(args.tenant, args.since, args.until),
+                ensure_ascii=False, indent=2,
+            ))
         return 0
     except CredentialError as exc:
         print(str(exc), file=sys.stderr)
