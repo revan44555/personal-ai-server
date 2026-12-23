@@ -176,6 +176,40 @@ class RAGStoreTests(unittest.TestCase):
         self.assertTrue(duplicate["duplicate"])
         self.assertEqual(duplicate["document_id"], alpha["document_id"])
 
+    def test_existing_pre_tenant_database_migrates_rows_to_legacy(self):
+        import sqlite3
+
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "old.sqlite3"
+            connection = sqlite3.connect(database)
+            connection.executescript("""
+                CREATE TABLE documents (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    sha256 TEXT NOT NULL UNIQUE,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE chunks (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                    chunk_index INTEGER NOT NULL,
+                    text TEXT NOT NULL,
+                    embedding BLOB NOT NULL,
+                    UNIQUE(document_id, chunk_index)
+                );
+                CREATE VIRTUAL TABLE chunks_fts USING fts5(text, tokenize='unicode61');
+            """)
+            connection.execute(
+                "INSERT INTO documents(id, name, sha256, created_at) VALUES(?,?,?,?)",
+                ("c" * 32, "old.txt", "d" * 64, "2026-01-01T00:00:00+00:00"),
+            )
+            connection.commit()
+            connection.close()
+
+            migrated = RAGStore(database, embedder=HashEmbedder())
+            self.assertEqual(migrated.list_documents()[0]["id"], "c" * 32)
+            self.assertEqual(migrated.list_documents(tenant_id="new-tenant"), [])
+
     def test_legacy_documents_remain_in_legacy_tenant(self):
         legacy = self.store.add_document("legacy.txt", "Old shared corpus record.")
         self.assertEqual(len(self.store.list_documents()), 1)
