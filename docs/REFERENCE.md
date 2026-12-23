@@ -170,7 +170,7 @@ Authenticated endpoints:
 | PATCH | /skills/{name} | Enable or disable a skill with `{"enabled":true}` |
 | DELETE | /skills/{name} | Remove an installed skill |
 
-The browser Settings panel manages imports, enable/disable, and removal. During generation, the gateway selects up to two enabled skills by lightweight keyword matching against the latest user message. Only their `SKILL.md` instructions and up to two relevant Markdown references are added to the system context (progressive disclosure). This is keyword matching, not semantic ranking.
+The browser Settings panel manages imports, enable/disable, and removal. During generation, the gateway selects up to two enabled skills using weighted lexical matching against the latest user message: skill-name matches score highest, description matches next, and configured multilingual aliases provide additional recall. This is not semantic embedding search. Only their `SKILL.md` instructions and up to two relevant Markdown references are added to the system context (progressive disclosure). This is keyword matching, not semantic ranking.
 
 **Security and capability boundary:** imported content is untrusted guidance. The prompt explicitly prevents it from overriding system/security rules. Imports are size-limited, path-checked, YAML-validated, and symbolic links are rejected. Scripts are stored as inert files and are never executed. A skill does not grant new tools or file-system permissions. The current chat supports text-oriented attachments and RAG; importing a PDF/DOCX/XLSX skill alone does not add binary document parsing or file generation. Those require separately implemented, sandboxed document tools. `allowed-tools` metadata is preserved by the file but does not grant execution rights.
 
