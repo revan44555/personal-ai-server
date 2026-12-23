@@ -72,12 +72,20 @@ def load_config(path: str | Path) -> dict:
     if not re.fullmatch(r"[0-9a-fA-F]{40}", cfg["llama_cpp_commit"]):
         raise ValueError("llama_cpp_commit must be a full 40-character commit SHA")
     for key, low, high in (("min_model_bytes", 1, 1_000_000_000_000),
-                           ("context_length", 256, 131072), ("port", 1, 65535)):
+                           ("context_length", 256, 131072), ("port", 1, 65535),
+                           ("service_ttl_minutes", 1, 1440)):
+        if key not in cfg and key == "service_ttl_minutes":
+            continue
         value = cfg[key]
         if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
             raise ValueError(f"{key} must be an integer in [{low}, {high}]")
+    fallback = cfg.get("context_fallback")
+    if fallback is not None:
+        if (isinstance(fallback, bool) or not isinstance(fallback, int)
+                or not 256 <= fallback < cfg["context_length"]):
+            raise ValueError("context_fallback must be an integer >= 256 and smaller than context_length")
     expected = cfg.get("expected_sha256", "")
-    if expected and not re.fullmatch(r"[0-9a-fA-F]{64}", expected):
+    if not isinstance(expected, str) or (expected and not re.fullmatch(r"[0-9a-fA-F]{64}", expected)):
         raise ValueError("expected_sha256 must be empty or a 64-character hex digest")
     return cfg
 

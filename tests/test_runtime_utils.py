@@ -201,6 +201,47 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(cfg["llama_cpp_commit"], COMMIT)
         self.assertEqual(cfg["model_file"], "gemma-4-E4B-it-Q4_K_M.gguf")
 
+
+    def test_rejects_invalid_context_fallback(self):
+        base = {
+            "model_name": "m", "hf_repo_id": "a/b", "hf_revision": "a" * 40,
+            "model_file": "m.gguf", "min_model_bytes": 1, "context_length": 4096,
+            "context_fallback": 4096, "port": 8000, "llama_cpp_commit": COMMIT,
+            "repo_ref": "main", "drive_root": "x",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "config.json"
+            for value in (True, 255, 4096, "2048"):
+                cfg = {**base, "context_fallback": value}
+                p.write_text(json.dumps(cfg))
+                with self.subTest(value=value), self.assertRaises(ValueError):
+                    ru.load_config(p)
+
+    def test_accepts_valid_context_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = {
+                "model_name": "m", "hf_repo_id": "a/b", "hf_revision": "a" * 40,
+                "model_file": "m.gguf", "min_model_bytes": 1, "context_length": 4096,
+                "context_fallback": 2048, "port": 8000, "llama_cpp_commit": COMMIT,
+                "repo_ref": "main", "drive_root": "x", "service_ttl_minutes": 55,
+            }
+            p = Path(tmp) / "config.json"
+            p.write_text(json.dumps(cfg))
+            self.assertEqual(ru.load_config(p)["context_fallback"], 2048)
+
+    def test_rejects_invalid_service_ttl(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = {
+                "model_name": "m", "hf_repo_id": "a/b", "hf_revision": "a" * 40,
+                "model_file": "m.gguf", "min_model_bytes": 1, "context_length": 4096,
+                "port": 8000, "llama_cpp_commit": COMMIT, "repo_ref": "main", "drive_root": "x",
+                "service_ttl_minutes": 0,
+            }
+            p = Path(tmp) / "config.json"
+            p.write_text(json.dumps(cfg))
+            with self.assertRaisesRegex(ValueError, "service_ttl_minutes"):
+                ru.load_config(p)
+
     def test_rejects_invalid_commit(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = {
