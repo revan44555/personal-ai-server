@@ -13,8 +13,8 @@ The default configuration remains **single trusted operator / single shared API 
 - The local `scripts/manage_tenant_credentials.py` utility creates, lists, and revokes credentials. It requires filesystem access to the registry and the HMAC key; there is no remote administrative endpoint.
 - Configure either the static map or the registry, never both. The registry HMAC key must be at least 32 characters and must remain stable; losing or rotating it without a planned migration invalidates every stored credential.
 - Registry database and SQLite sidecar files require private, persistent storage. Back up the database and HMAC key separately and protect both. Kaggle session storage is ephemeral unless deliberately persisted.
-- RAG documents, retrieval, Skills directories (with owner-only directory permissions), and rate-limit buckets are scoped to the authenticated tenant. Existing RAG records remain under `legacy` and are not visible to newly configured tenants.
-- Inference, monitoring, and the upstream model remain shared. There is no tenant-scoped conversation history, remote account lifecycle, tenant-specific inference quota, or tenant-aware audit console.
+- RAG documents, retrieval, Skills directories (with owner-only directory permissions), and rate-limit buckets are scoped to the authenticated tenant. In tenant mode, the configured request-rate limit applies both to the tenant aggregate across client IPs and to each tenant/client-IP pair. Existing RAG records remain under `legacy` and are not visible to newly configured tenants.
+- Inference, monitoring, and the upstream model remain shared. There is no token-based billing, tenant-specific inference-token quota, tenant-scoped conversation history, remote account lifecycle, or tenant-aware audit console.
 
 Do not describe the service as a fully managed production multi-tenant platform. The registry adds persistent credential lifecycle and immediate revocation, but it does not isolate every shared service or replace an external identity provider.
 
