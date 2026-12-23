@@ -15,7 +15,6 @@ from urllib.parse import quote
 import requests
 import yaml
 
-_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _RESERVED_NAMES = {"activate", "import"}
 _ALLOWED_FRONTMATTER_FIELDS = {
     "name", "description", "license", "compatibility", "metadata", "allowed-tools",
@@ -41,6 +40,18 @@ _SKILL_ALIASES = {
     "webapp-testing": {"test", "sınaq", "yoxla", "brauzer", "browser"},
     "skill-creator": {"skill", "bacarıq", "təlimat", "workflow"},
 }
+
+
+def _valid_name(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and 1 <= len(value) <= 64
+        and value == value.lower()
+        and not value.startswith("-")
+        and not value.endswith("-")
+        and "--" not in value
+        and all(char.isalnum() or char == "-" for char in value)
+    )
 
 
 class SkillError(ValueError):
@@ -79,8 +90,7 @@ def _read_skill(path: Path, *, require_folder_match: bool = True) -> tuple[dict[
         raise SkillError("Unsupported frontmatter field(s): " + ", ".join(sorted(unknown_fields)))
     name = metadata.get("name")
     description = metadata.get("description")
-    if (not isinstance(name, str) or not _NAME.fullmatch(name)
-            or len(name) > 64 or name in _RESERVED_NAMES):
+    if not _valid_name(name) or name in _RESERVED_NAMES:
         raise SkillError("Skill name must be 1–64 lowercase letters, digits and single hyphens.")
     if require_folder_match and name != path.name:
         raise SkillError("Skill name must match its containing directory.")
@@ -94,15 +104,20 @@ def _read_skill(path: Path, *, require_folder_match: bool = True) -> tuple[dict[
     ):
         raise SkillError("Skill metadata must be a mapping of string keys and values.")
     allowed_tools = metadata.get("allowed-tools")
-    if allowed_tools is not None and not isinstance(allowed_tools, str):
+    if allowed_tools is not None and (
+        not isinstance(allowed_tools, str) or not allowed_tools.strip()
+    ):
         raise SkillError("Skill allowed-tools must be a space-separated string.")
     compatibility = metadata.get("compatibility")
     if compatibility is not None and (
-        not isinstance(compatibility, str) or len(compatibility) > 500
+        not isinstance(compatibility, str) or not compatibility.strip()
+        or len(compatibility) > 500
     ):
         raise SkillError("Skill compatibility must be a string of at most 500 characters.")
     license_value = metadata.get("license")
-    if license_value is not None and not isinstance(license_value, str):
+    if license_value is not None and (
+        not isinstance(license_value, str) or not license_value.strip()
+    ):
         raise SkillError("Skill license must be a string.")
     return metadata, raw[end + 5:].strip()
 
@@ -156,7 +171,7 @@ class SkillsManager:
         return True
 
     def _folder(self, name: str) -> Path:
-        if not isinstance(name, str) or not _NAME.fullmatch(name) or name in _RESERVED_NAMES:
+        if not _valid_name(name) or name in _RESERVED_NAMES:
             raise SkillError("Invalid or reserved skill name.")
         folder = self.root / name
         if folder.parent != self.root:
@@ -225,7 +240,7 @@ class SkillsManager:
             raise SkillError("Skill bundle exceeds the file-count or 4 MiB size limit.")
 
         destination_name = path.rsplit("/", 1)[-1]
-        if not _NAME.fullmatch(destination_name):
+        if not _valid_name(destination_name) or destination_name in _RESERVED_NAMES:
             raise SkillError("Skill directory name must use lowercase kebab-case.")
         if len(self.list_skills()) >= _MAX_SKILLS and not self._folder(destination_name).exists():
             raise SkillError("The skill library is full (100 skills maximum).")

@@ -55,6 +55,11 @@ class SkillsManagerTests(unittest.TestCase):
         self.assertIn("PDF", skills[0]["description"])
         self.assertTrue(skills[0]["enabled"])
 
+    def test_accepts_unicode_lowercase_skill_names(self):
+        self.write_skill("sənəd", skill_text("sənəd", "Create and read documents."))
+        self.assertEqual(self.manager.list_skills()[0]["name"], "sənəd")
+        self.assertEqual(self.manager.activate("sənəd")["skills"][0]["name"], "sənəd")
+
     def test_rejects_invalid_name_and_directory_mismatch(self):
         self.write_skill("demo", skill_text("other"))
         self.assertEqual(self.manager.list_skills(), [])
