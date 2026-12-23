@@ -13,6 +13,5 @@
   "llama_cpp_commit": "45b8962622cd60fd84454822e4ceb8744eb6a875",
   "repo_ref": "main",
   "drive_root": "MyDrive/personal-ai-server",
-  "service_ttl_minutes": 55,
-  "worker_url": "https://myapi.nazimqedirov300.workers.dev"
+  "service_ttl_minutes": 55
 }
