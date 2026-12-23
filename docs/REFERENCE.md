@@ -82,6 +82,8 @@ Example:
 
 Omit the Authorization header when LLAMA_API_KEY is unset. In Kaggle, create a Notebook Secret named LLAMA_API_KEY; the launcher reads it without printing the value. The API binds to loopback and is not remotely reachable by default. Do not expose it through a tunnel without authentication, TLS, rate limiting and an explicit threat review.
 
+The public gateway uses a persistent SQLite token bucket by default. Its database is `data/rate_limits.sqlite3`; set `RATE_LIMIT_DB_PATH` before starting the gateway to move it to a persistent volume. Client addresses are transformed with HMAC-SHA256 keyed by the API key before storage, and the database is created with owner-only file permissions. The default quota is 20 requests per 60 seconds per client identity, shared across gateway restarts and processes that use the same database and API key. Rotating the API key changes the pseudonymous client keys. Kaggle session storage is ephemeral, so use a mounted persistent path if the limit state must survive a new session.
+
 ### Public HTTPS access (Kaggle)
 
 Section 6 of the notebook calls `open_tunnel` in `scripts/tunnel.py`. It refuses to start without `LLAMA_API_KEY` and checks, locally and through the public address, that requests without the key get 401.
