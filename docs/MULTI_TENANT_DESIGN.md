@@ -29,7 +29,9 @@ CREATE INDEX idx_documents_tenant_sha
 
 **Implemented:** `scripts/sqlite_backup.py` uses SQLite's online backup API (including committed WAL content), verifies the copy with `PRAGMA integrity_check`, and supports restore after the service is stopped. Tests cover WAL consistency, file permissions, path safety, and restore behavior.
 
-**Still not implemented:** a versioned RAG migration ledger, automated pre-migration backup, maintenance-mode migration command, or automatic rollback. Operators must run and verify backups before schema changes.
+**Implemented:** schema migration version 1 is recorded in `schema_migrations`; startup applies the tenant column and tenant-scoped indexes in a transaction, and refuses databases with a newer unknown schema version.
+
+**Still not implemented:** automatic pre-migration backup, maintenance-mode migration command, or automatic rollback. Operators must run and verify backups before schema changes.
 
 ## 3. Mandatory store API changes
 
