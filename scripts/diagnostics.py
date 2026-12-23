@@ -38,7 +38,9 @@ def read_tool_calls(lines) -> list[dict]:
 
 def check_tool_calling(base_url: str, headers: dict, model: str, tool_choice: str = "auto",
                        timeout: float = 240) -> tuple[bool, str]:
-    """Ask a question that needs a tool, streaming like agent clients do."""
+    """Ask a question that needs a tool, then execute it through the gateway."""
+    if not str(headers.get("Authorization", "")).startswith("Bearer "):
+        return False, "tool execution requires LLAMA_API_KEY and the authenticated gateway"
     body = {"model": model, "stream": True, "temperature": 0, "max_tokens": 128,
             "tools": [TOOL], "tool_choice": tool_choice,
             "messages": [{"role": "user", "content": "What is the weather in Baku? Use the tool."}]}
