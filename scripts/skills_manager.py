@@ -214,10 +214,6 @@ class SkillsManager:
             suffix = Path(relative).suffix.lower()
             if relative not in {"SKILL.md", "LICENSE", "LICENSE.txt", "NOTICE", "NOTICE.md"} and suffix not in _TEXT_SUFFIXES:
                 continue
-            if relative != "SKILL.md" and relative not in {"LICENSE", "LICENSE.txt", "NOTICE", "NOTICE.md"} and not (
-                relative.startswith(("references/", "scripts/", "assets/"))
-            ):
-                continue
             size = entry.get("size", 0)
             if not isinstance(size, int) or size < 0 or size > _MAX_FILE:
                 raise SkillError("A skill resource exceeds the 512 KiB per-file limit.")

@@ -84,10 +84,13 @@ class SkillsManagerTests(unittest.TestCase):
         body = skill_text()
         reference = "# PDF reference\nUse pypdf for merging.\n"
         script = "from pathlib import Path\nPath('SHOULD_NOT_EXIST').write_text('bad')\n"
+        license_text = "Apache License 2.0\\n"
+        example = "# Example resource\\n"
         tree = {
             "tree": [
                 {"path": "skills/demo/SKILL.md", "type": "blob", "mode": "100644", "size": len(body.encode())},
                 {"path": "skills/demo/LICENSE.txt", "type": "blob", "mode": "100644", "size": len(license_text.encode())},
+                {"path": "skills/demo/examples/guide.md", "type": "blob", "mode": "100644", "size": len(example.encode())},
                 {"path": "skills/demo/references/REFERENCE.md", "type": "blob", "mode": "100644", "size": len(reference.encode())},
                 {"path": "skills/demo/scripts/run.py", "type": "blob", "mode": "100755", "size": len(script.encode())},
                 {"path": "skills/demo/link", "type": "blob", "mode": "120000", "size": 12},
@@ -97,15 +100,17 @@ class SkillsManagerTests(unittest.TestCase):
             FakeResponse(payload=tree),
             FakeResponse(content=body.encode()),
             FakeResponse(content=license_text.encode()),
+            FakeResponse(content=example.encode()),
             FakeResponse(content=reference.encode()),
             FakeResponse(content=script.encode()),
         ]
         with mock.patch("skills_manager.requests.get", side_effect=responses):
             result = self.manager.import_github("anthropics/skills", "skills/demo", "main")
         self.assertEqual(result["name"], "demo")
-        self.assertEqual(result["files"], 4)
+        self.assertEqual(result["files"], 5)
         imported = self.manager.root / "demo"
         self.assertTrue((imported / "LICENSE.txt").is_file())
+        self.assertTrue((imported / "examples/guide.md").is_file())
         self.assertTrue((imported / "references/REFERENCE.md").is_file())
         self.assertTrue((imported / "scripts/run.py").is_file())
         self.assertFalse((imported / "SHOULD_NOT_EXIST").exists())
