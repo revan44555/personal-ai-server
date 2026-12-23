@@ -203,6 +203,54 @@ async function refreshRagDocuments() {
   }
 }
 
+async function refreshMonitoring() {
+  const output = $("monitor-output");
+  output.textContent = "Monitorinq məlumatı yüklənir…";
+  try {
+    const response = await fetch("/monitoring", {headers: headers()});
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "Monitorinq sorğusu uğursuz oldu.");
+    const lines = [];
+    if (payload.gpus?.available) {
+      for (const gpu of payload.gpus.devices) {
+        const memory = gpu.memory_used_mib == null || gpu.memory_total_mib == null
+          ? "VRAM: n/a"
+          : "VRAM: " + gpu.memory_used_mib + "/" + gpu.memory_total_mib + " MiB";
+        lines.push(
+          "GPU " + gpu.index + " · " + gpu.name +
+          " · yük " + (gpu.utilization_gpu_percent ?? "n/a") + "%" +
+          " · " + memory +
+          " · temperatur " + (gpu.temperature_celsius ?? "n/a") + " °C"
+        );
+      }
+    } else {
+      lines.push("GPU: " + (payload.gpus?.error || "məlumat yoxdur"));
+    }
+    const metrics = payload.llama || {};
+    const show = key => Number.isFinite(metrics[key]) ? metrics[key].toFixed(1) : "n/a";
+    lines.push(
+      "Prompt sürəti: " + show("llamacpp:prompt_tokens_seconds") + " token/s",
+      "Generation sürəti: " + show("llamacpp:predicted_tokens_seconds") + " token/s",
+      "Aktiv sorğular: " + show("llamacpp:requests_processing"),
+      "Gözləyən sorğular: " + show("llamacpp:requests_deferred"),
+      "Maksimum kontekst istifadəsi: " + show("llamacpp:n_tokens_max") + " token"
+    );
+    if (Number.isFinite(metrics["llamacpp:kv_cache_usage_ratio"])) {
+      lines.push("KV cache: " + (metrics["llamacpp:kv_cache_usage_ratio"] * 100).toFixed(1) + "%");
+    }
+    const system = payload.system || {};
+    if (system.ram_total_mib != null) {
+      lines.push("RAM: " + system.ram_used_mib + "/" + system.ram_total_mib + " MiB");
+    }
+    if (system.disk_free_gib != null) lines.push("Boş disk: " + system.disk_free_gib + " GiB");
+    if (!payload.metrics_available) lines.push("llama.cpp /metrics endpoint-i əlçatan deyil.");
+    lines.push("Yenilənmə: " + new Date(payload.timestamp).toLocaleString());
+    output.textContent = lines.join("\n");
+  } catch (error) {
+    output.textContent = error.message;
+  }
+}
+
 async function indexRagFiles() {
   const files = [...$("rag-files").files];
   if (!files.length) {
@@ -350,6 +398,7 @@ $("input").addEventListener("keydown", e => {
 });
 $("attach").addEventListener("click", () => $("file").click());
 $("rag-add").addEventListener("click", indexRagFiles);
+$("monitor-refresh").addEventListener("click", refreshMonitoring);
 $("file").addEventListener("change", async e => { await addFiles([...e.target.files]); e.target.value = ""; });
 $("new-btn").addEventListener("click", () => { open_(current.messages.length ? newChat() : current); $("input").focus(); });
 $("history-btn").addEventListener("click", () => { listChats(); $("history").showModal(); });
@@ -368,6 +417,7 @@ $("settings-btn").addEventListener("click", () => {
   $("tools").checked = settings.tools; $("rag").checked = settings.rag;
   $("settings").showModal();
   refreshRagDocuments().catch(error => { $("rag-status").textContent = error.message; });
+  refreshMonitoring();
 });
 $("cancel-settings").addEventListener("click", () => $("settings").close());
 $("save-settings").addEventListener("click", () => {

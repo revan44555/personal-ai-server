@@ -8,6 +8,8 @@ import json
 
 import requests
 
+from monitoring import gpu_snapshot, system_snapshot
+
 TOOL = {"type": "function", "function": {
     "name": "get_weather",
     "description": "Get the current weather for a city.",
@@ -100,8 +102,24 @@ def report(base_url: str, headers: dict, model: str, context: int, gpus: list | 
         print(f"Speed: reading {shown['prompt']} tokens/s, writing {shown['generate']} tokens/s")
     except (requests.RequestException, ValueError) as exc:
         print("Speed: could not be measured:", str(exc)[:200])
-    for gpu in gpus or []:
-        print(f"GPU {gpu.get('index', '?')}: {gpu.get('memory_free_mib', '?')} MiB free")
+    telemetry = gpu_snapshot()
+    if telemetry["available"]:
+        for gpu in telemetry["devices"]:
+            print(
+                f"GPU {gpu['index']} {gpu['name']}: "
+                f"{gpu['utilization_gpu_percent']}% load, "
+                f"{gpu['memory_free_mib']} MiB free VRAM, "
+                f"{gpu['temperature_celsius']} °C"
+            )
+    else:
+        print("GPU telemetry:", telemetry["error"])
+        for gpu in gpus or []:
+            print(f"GPU {gpu.get('index', '?')}: {gpu.get('memory_free_mib', '?')} MiB free")
+    system = system_snapshot()
+    if system["ram_total_mib"] is not None:
+        print(f"RAM: {system['ram_used_mib']}/{system['ram_total_mib']} MiB")
+    if system["disk_free_gib"] is not None:
+        print(f"Disk free: {system['disk_free_gib']} GiB")
     print(f"Context in use: {context} tokens")
 
 

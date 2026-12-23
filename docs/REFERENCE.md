@@ -142,3 +142,13 @@ The UI's knowledge-base toggle is off by default. Enable it in Settings to retri
 ## Frontend assets
 
 The UI is split into same-origin assets: `index.html`, `style.css`, `app.js`, `api.js`, `sse-module.js`, and the CommonJS/browser-compatible `sse.js` parser. The authenticated gateway allowlists only these static assets. JavaScript modules are loaded with `type="module"`; there are no inline script blocks or inline style blocks. The page CSP uses `script-src 'self'` and `style-src 'self'`.
+
+
+## GPU and inference monitoring API
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | /monitoring | Combined GPU, system and llama.cpp metrics snapshot (JSON) |
+| GET | /metrics | Raw Prometheus-compatible llama.cpp metrics |
+
+Both endpoints require Bearer authentication and use the gateway rate limiter. The /monitoring snapshot includes all visible NVIDIA GPUs, utilization, memory, temperature, host RAM/disk, prompt/generation tokens per second, and active/deferred request gauges. If `nvidia-smi` or llama.cpp metrics are unavailable, the response reports that component as unavailable rather than failing the whole snapshot.

@@ -47,3 +47,5 @@ input[type=password],input[type=number]{width:100%;background:var(--card);border
 .chip{border:1px solid var(--line);background:var(--card);display:inline-block}
 .msg .chip{margin:0 4px 4px 0}
 .msg.user .body{white-space:pre-wrap}
+
+#monitor-output{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto;font-size:12px;background:var(--card);padding:10px;border-radius:10px}

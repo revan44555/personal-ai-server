@@ -24,7 +24,7 @@ def build_server_args(cfg: dict, server: str | Path, model: str | Path,
         "--ctx-size", str(cfg["context_length"]),
         "--n-gpu-layers", "99", "--parallel", "1",
         "--batch-size", "512", "--ubatch-size", "128",
-        "--jinja", "--reasoning", "off",
+        "--jinja", "--reasoning", "off", "--metrics",
     ]
     if web_dir and (Path(web_dir) / "index.html").is_file():
         args += ["--path", str(web_dir)]

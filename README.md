@@ -119,3 +119,8 @@ This repository includes an optional [Claude Code](https://github.com/anthropics
 See [Claude Code + GitHub MCP setup](docs/claude-code-github.md) and the root [CLAUDE.md](CLAUDE.md) for agent instructions.
 
 **Scope:** this config is for Claude Code and compatible MCP hosts. It does not automatically add GitHub tools to Gemma's browser chat; that requires a separate MCP client and server-side execution layer.
+
+
+## GPU and inference monitoring
+
+The authenticated Settings panel includes a monitoring view for all visible NVIDIA GPUs, VRAM use, utilization, temperature, system RAM/disk, llama.cpp prompt/generation throughput and request queue state. The gateway exposes authenticated `GET /monitoring` JSON and `GET /metrics` Prometheus text. llama-server is started with `--metrics`; no separate Prometheus server is required for the built-in view.

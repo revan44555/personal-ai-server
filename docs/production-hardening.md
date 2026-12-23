@@ -65,3 +65,12 @@ A real Kaggle GPU and public-tunnel integration run is still required to validat
 - The page no longer contains inline JavaScript or CSS. Content Security Policy restricts scripts and styles to same-origin assets (`script-src 'self'; style-src 'self'`) and the gateway allowlists only the required frontend files.
 - Textarea resizing uses the rows attribute rather than mutating inline styles, allowing the stricter style policy.
 - Frontend tests run Node syntax checks on every module and assert that inline scripts/styles are absent.
+
+
+## GPU and inference telemetry
+
+- llama-server starts with its Prometheus-compatible `--metrics` endpoint enabled. The authenticated gateway exposes raw `GET /metrics` and a combined `GET /monitoring` JSON snapshot.
+- GPU telemetry uses bounded `nvidia-smi` queries for every visible GPU: utilization, VRAM total/used/free and temperature. The command has a five-second timeout and degrades to an unavailable status when the driver tool is absent.
+- Host telemetry reads RAM from `/proc/meminfo` and free disk space from the runtime filesystem.
+- llama.cpp counters/gauges include prompt and generation throughput, active/deferred requests and context high-watermark. Metrics are snapshots; counters reset when the server restarts.
+- Monitoring endpoints require Bearer auth and share the gateway rate limiter. The gateway does not expose llama-server's internal metrics endpoint directly to unauthenticated tunnel traffic.

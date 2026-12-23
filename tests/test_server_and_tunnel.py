@@ -53,6 +53,7 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(args[args.index("--host") + 1], "127.0.0.1")
             self.assertNotIn("secret-key", " ".join(args))
             self.assertNotIn("--api-key", args)
+            self.assertIn("--metrics", args)
             self.assertEqual(Path(args[args.index("--path") + 1]).name, "web")
             self.assertEqual(stat.S_IMODE(os.stat(instance.key_file).st_mode), 0o600)
             instance.stop()

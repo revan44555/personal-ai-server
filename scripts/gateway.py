@@ -16,6 +16,7 @@ from typing import Any
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 from tool_executor import ToolExecutionError, execute_tool_call
 from rag_store import RAGError, RAGStore
+from monitoring import monitoring_snapshot
 
 _HOP_BY_HOP = {
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
@@ -144,9 +145,10 @@ def create_gateway_app(
             request.path in {"/rag/documents", "/rag/search"}
             or request.path.startswith("/rag/documents/")
         )
-        if not is_api and not is_tool and not is_rag and request.path not in {"/", "/index.html", "/sse.js", "/sse-module.js", "/app.js", "/api.js", "/style.css"}:
+        is_monitoring = request.path in {"/metrics", "/monitoring"}
+        if not is_api and not is_tool and not is_rag and not is_monitoring and request.path not in {"/", "/index.html", "/sse.js", "/sse-module.js", "/app.js", "/api.js", "/style.css"}:
             raise web.HTTPNotFound()
-        if is_api or is_tool or is_rag:
+        if is_api or is_tool or is_rag or is_monitoring:
             supplied = request.headers.get("Authorization", "")
             expected = "Bearer " + api_key
             if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
@@ -168,6 +170,45 @@ def create_gateway_app(
         return await handler(request)
 
     async def proxy(request: web.Request) -> web.StreamResponse:
+        if request.path == "/metrics":
+            if request.method != "GET":
+                raise web.HTTPMethodNotAllowed(request.method, ["GET"])
+            try:
+                async with request.app["upstream_session"].get(
+                    upstream + "/metrics", timeout=ClientTimeout(total=5)
+                ) as response:
+                    body = await response.content.read(1024 * 1024 + 1)
+                    if len(body) > 1024 * 1024:
+                        raise web.HTTPBadGateway(text="metrics response exceeded 1 MiB")
+                    return web.Response(
+                        body=body, status=response.status,
+                        headers={
+                            "Content-Type": response.headers.get(
+                                "Content-Type", "text/plain; version=0.0.4; charset=utf-8"
+                            ),
+                            "Cache-Control": "no-store",
+                        },
+                    )
+            except (ClientError, asyncio.TimeoutError) as exc:
+                raise web.HTTPBadGateway(text="llama-server metrics unavailable") from exc
+
+        if request.path == "/monitoring":
+            if request.method != "GET":
+                raise web.HTTPMethodNotAllowed(request.method, ["GET"])
+            metrics_text = None
+            try:
+                async with request.app["upstream_session"].get(
+                    upstream + "/metrics", timeout=ClientTimeout(total=5)
+                ) as response:
+                    if response.status == 200:
+                        raw_metrics = await response.content.read(1024 * 1024 + 1)
+                        if len(raw_metrics) <= 1024 * 1024:
+                            metrics_text = raw_metrics.decode("utf-8", "replace")
+            except (ClientError, asyncio.TimeoutError):
+                pass
+            snapshot = await asyncio.to_thread(monitoring_snapshot, metrics_text)
+            return web.json_response(snapshot, headers={"Cache-Control": "no-store"})
+
         if request.path == "/rag/documents":
             if request.method == "GET":
                 documents = await asyncio.to_thread(rag_store.list_documents)
