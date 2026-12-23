@@ -2,10 +2,15 @@
 from __future__ import annotations
 
 import io
+import stat
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 MAX_FILE_BYTES = 250_000
+MAX_ZIP_BYTES = 1_000_000
+MAX_ZIP_ENTRIES = 100
+MAX_ZIP_TOTAL_UNCOMPRESSED = 2_000_000
+MAX_ZIP_RATIO = 100
 MAX_TEXT_CHARS = 250_000
 MAX_PDF_PAGES = 100
 MAX_OFFICE_ENTRIES = 2_000
@@ -22,7 +27,7 @@ class DocumentParseError(ValueError):
 
 
 def _bounded_text(value: str) -> str:
-    value = value.replace("\\x00", "").strip()
+    value = value.replace("\x00", "").strip()
     if not value:
         raise DocumentParseError("Document contains no extractable text.")
     if len(value) > MAX_TEXT_CHARS:
@@ -152,3 +157,75 @@ def extract_document_text(name: str, data: bytes) -> str:
         raise
     except Exception as exc:
         raise DocumentParseError("XLSX could not be parsed safely.") from exc
+
+
+def extract_zip_documents(name: str, data: bytes) -> list[tuple[str, bytes]]:
+    """Read supported documents from a ZIP without writing archive paths to disk."""
+    if not isinstance(name, str) or not name.strip():
+        raise DocumentParseError("Archive name is invalid.")
+    if not isinstance(data, bytes) or not data:
+        raise DocumentParseError("ZIP archive is empty.")
+    if len(data) > MAX_ZIP_BYTES:
+        raise DocumentParseError("ZIP archive exceeds the 1 MB upload limit.")
+    if not data.startswith(b"PK\\x03\\x04"):
+        raise DocumentParseError("ZIP signature is missing or archive is empty.")
+
+    documents: list[tuple[str, bytes]] = []
+    seen: set[str] = set()
+    total_uncompressed = 0
+    try:
+        with zipfile.ZipFile(io.BytesIO(data), "r") as archive:
+            entries = archive.infolist()
+            if len(entries) > MAX_ZIP_ENTRIES:
+                raise DocumentParseError("ZIP archive exceeds the 100-entry limit.")
+            for entry in entries:
+                raw_name = entry.filename
+                if not raw_name or "\\x00" in raw_name:
+                    raise DocumentParseError("ZIP contains an invalid file name.")
+                normalized = raw_name.replace("\\\\", "/")
+                member_path = PurePosixPath(normalized)
+                if (member_path.is_absolute() or ".." in member_path.parts
+                        or any(part in {"", "."} for part in member_path.parts)):
+                    raise DocumentParseError("ZIP contains an unsafe path.")
+                if entry.is_dir():
+                    continue
+                mode = (entry.external_attr >> 16) & 0xFFFF
+                if stat.S_ISLNK(mode):
+                    raise DocumentParseError("ZIP symbolic links are not supported.")
+                if entry.flag_bits & 0x1:
+                    raise DocumentParseError("Encrypted ZIP entries are not supported.")
+                if entry.file_size > MAX_FILE_BYTES:
+                    raise DocumentParseError("A ZIP member exceeds the 250 KB per-file limit.")
+                total_uncompressed += entry.file_size
+                if total_uncompressed > MAX_ZIP_TOTAL_UNCOMPRESSED:
+                    raise DocumentParseError("ZIP expands beyond the 2 MB total limit.")
+                if entry.file_size and entry.compress_size == 0:
+                    raise DocumentParseError("ZIP contains an invalid compressed entry.")
+                if entry.compress_size and entry.file_size / entry.compress_size > MAX_ZIP_RATIO:
+                    raise DocumentParseError("ZIP compression ratio exceeds the 100:1 safety limit.")
+                suffix = member_path.suffix.lower()
+                if suffix == ".zip":
+                    raise DocumentParseError("Nested ZIP archives are not supported.")
+                if suffix not in SUPPORTED_SUFFIXES:
+                    continue
+                safe_name = member_path.as_posix()
+                folded = safe_name.casefold()
+                if folded in seen:
+                    raise DocumentParseError("ZIP contains duplicate document paths.")
+                seen.add(folded)
+                try:
+                    with archive.open(entry, "r") as stream:
+                        content = stream.read(MAX_FILE_BYTES + 1)
+                except (RuntimeError, zipfile.BadZipFile, OSError) as exc:
+                    raise DocumentParseError("ZIP member could not be read safely.") from exc
+                if len(content) > MAX_FILE_BYTES or len(content) != entry.file_size:
+                    raise DocumentParseError("ZIP member size does not match its declared size or exceeds the limit.")
+                documents.append((safe_name, content))
+    except DocumentParseError:
+        raise
+    except (zipfile.BadZipFile, OSError, ValueError) as exc:
+        raise DocumentParseError("ZIP archive is malformed or unsupported.") from exc
+
+    if not documents:
+        raise DocumentParseError("ZIP contains no supported documents (.txt, .md, .csv, .pdf, .docx, .xlsx).")
+    return documents
