@@ -104,7 +104,42 @@ class RAGStore:
         )
         self._embedder = embedder
         self._embed_lock = threading.RLock()
+        self._backup_before_tenant_migration()
         self._initialize()
+
+    def _backup_before_tenant_migration(self) -> None:
+        """Create a verified online backup before applying the first tenant migration."""
+        try:
+            with sqlite3.connect(self.db_path, timeout=10) as connection:
+                tables = {
+                    row[0] for row in connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table'"
+                    )
+                }
+                if "documents" not in tables:
+                    return
+                columns = {
+                    row[1] for row in connection.execute("PRAGMA table_info(documents)")
+                }
+                version = 0
+                if "schema_migrations" in tables:
+                    version = int(connection.execute(
+                        "SELECT COALESCE(MAX(version), 0) FROM schema_migrations"
+                    ).fetchone()[0])
+                if version >= 1:
+                    return
+            from sqlite_backup import copy_sqlite_database
+
+            timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            backup_path = self.db_path.with_name(
+                self.db_path.name + f".pre-tenant-migration-{timestamp}-{uuid.uuid4().hex[:8]}.sqlite3"
+            )
+            copy_sqlite_database(self.db_path, backup_path)
+        except Exception as exc:
+            raise RuntimeError(
+                "Could not create a verified RAG backup before tenant schema migration; "
+                "the migration was not started."
+            ) from exc
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.db_path, timeout=20)
