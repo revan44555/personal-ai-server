@@ -7,7 +7,7 @@ This document describes the current security boundary of the repository. It is n
 The default configuration remains **single trusted operator / single shared API credential**. An opt-in static tenant credential mode is also implemented for isolated RAG and Skills data.
 
 - Without `TENANT_API_KEYS_JSON`, one shared Bearer API key protects inference, RAG, Skills, tools, and monitoring endpoints. All clients share one RAG corpus and Skills directory.
-- With `TENANT_API_KEYS_JSON`, the gateway authenticates each configured bearer key and derives a tenant identity from that credential. RAG documents and retrieval, Skills directories, and rate-limit buckets are scoped to that tenant.
+- With `TENANT_API_KEYS_JSON`, the gateway authenticates each configured bearer key and derives a tenant identity from that credential. RAG documents and retrieval, Skills directories (with owner-only directory permissions), and rate-limit buckets are scoped to that tenant.
 - Tenant credentials must be at least 32 characters and map to unique tenant IDs. The reserved `legacy` identity cannot be assigned to a tenant credential.
 - Existing RAG records are migrated to the `legacy` identity and are not visible to newly configured tenant IDs.
 - The tenant credential map is static deployment configuration, not a persistent user/account registry. Key rotation requires updating the secret and restarting the gateway.
