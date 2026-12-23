@@ -2,7 +2,7 @@
 
 Status: **partially implemented; opt-in static or persistent tenant mode**.
 
-The gateway supports a static `TENANT_API_KEYS_JSON` map or a persistent SQLite credential registry configured with `TENANT_CREDENTIAL_DB_PATH` and `TENANT_CREDENTIAL_HMAC_KEY`. Tenant identity is derived from the authenticated bearer credential. RAG, Skills, aggregate request throttling, and daily request counts are tenant-scoped in registry mode. The default remains the legacy shared-key mode. This is not a complete production multi-tenant account service; the remaining work is listed below.
+The gateway supports a static `TENANT_API_KEYS_JSON` map or a persistent SQLite credential registry configured with `TENANT_CREDENTIAL_DB_PATH` and `TENANT_CREDENTIAL_HMAC_KEY`. Tenant identity is derived from the authenticated bearer credential. RAG, Skills, aggregate request throttling, and daily request counts are tenant-scoped in registry mode. Global `/metrics` and `/monitoring` are blocked in tenant mode to prevent cross-tenant telemetry disclosure. The default remains the legacy shared-key mode. This is not a complete production multi-tenant account service; the remaining work is listed below.
 
 ## 1. Identity and authentication
 
@@ -39,7 +39,7 @@ Implemented store methods accept a trusted `tenant_id` keyword (defaulting to `l
 
 - **Implemented:** Skills list, activation, enable/disable, import, recommended install, export, and delete operate on a server-derived tenant-specific directory in tenant mode. Tenant Skills roots are owner-only (mode 0700), and symbolic-link roots are rejected.
 - **Implemented:** document uploads, including ZIP members, are indexed using the authenticated tenant identity.
-- **Implemented in registry mode:** daily request counters grouped by tenant and category (inference, tools, RAG, Skills, monitoring); the local CLI can report aggregates. These are admitted request counts, not token usage or billing.
+- **Implemented in registry mode:** daily request counters grouped by tenant and category (inference, tools, RAG, Skills); the local CLI can report aggregates. These are admitted request counts, not token usage or billing.
 - **Not implemented:** server-side conversation history, tenant-aware detailed audit events, background jobs, or any future shared cache policy. Review each new server-side state feature before exposing it to tenant mode.
 
 ## 5. Required negative tests
