@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 import os
 import sqlite3
 import stat
@@ -44,8 +45,8 @@ def copy_sqlite_database(source: str | Path, destination: str | Path, *, replace
     temp_path = Path(temp_name)
     try:
         source_uri = src.resolve().as_uri() + "?mode=ro"
-        with sqlite3.connect(source_uri, uri=True, timeout=10) as source_db:
-            with sqlite3.connect(temp_path, timeout=10) as destination_db:
+        with closing(sqlite3.connect(source_uri, uri=True, timeout=10)) as source_db:
+            with closing(sqlite3.connect(temp_path, timeout=10)) as destination_db:
                 source_db.backup(destination_db, pages=256, sleep=0.05)
                 check = destination_db.execute("PRAGMA integrity_check").fetchone()
                 if not check or check[0] != "ok":
