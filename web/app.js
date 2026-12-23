@@ -374,8 +374,8 @@ async function exportSkillsZip() {
 async function importSkillsZip() {
   const file = $("skill-zip").files[0];
   if (!file) return;
-  if (file.size > 16 * 1024 * 1024) {
-    $("skill-status").textContent = "ZIP faylı 16 MiB limitini keçir.";
+  if (file.size > 2 * 1024 * 1024) {
+    $("skill-status").textContent = "ZIP faylı 2 MiB limitini keçir.";
     $("skill-zip").value = ""; return;
   }
   const node = $("skill-zip");
