@@ -21,6 +21,7 @@ from rag_store import RAGError, RAGStore
 from document_parser import DocumentParseError, extract_document_text, extract_zip_documents
 from monitoring import monitoring_snapshot
 from skills_manager import SkillError, SkillsManager
+from rate_limiter import SQLiteTokenBucketLimiter
 
 _HOP_BY_HOP = {
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
@@ -108,6 +109,7 @@ def create_gateway_app(
     rag_db_path: str | None = None,
     rag_store: RAGStore | None = None,
     skills_manager: SkillsManager | None = None,
+    rate_limit_db_path: str | None = None,
 ) -> web.Application:
     """Build a same-origin reverse proxy that preserves streaming responses."""
     if not upstream_url.startswith("http://127.0.0.1:"):
@@ -117,7 +119,12 @@ def create_gateway_app(
     if max_body_bytes < 1 or max_concurrent < 1:
         raise ValueError("Body and concurrency limits must be positive.")
 
-    limiter = TokenBucketLimiter(rate_capacity, rate_period)
+    limiter_path = rate_limit_db_path or os.environ.get(
+        "RATE_LIMIT_DB_PATH", str(Path.cwd() / "data" / "rate_limits.sqlite3")
+    )
+    limiter = SQLiteTokenBucketLimiter(
+        limiter_path, api_key, rate_capacity, rate_period
+    )
     concurrency = asyncio.Semaphore(max_concurrent)
     tool_concurrency = asyncio.Semaphore(2)
     rag_store = rag_store or RAGStore(
@@ -139,6 +146,7 @@ def create_gateway_app(
         yield
         await app["upstream_session"].close()
         await app["tool_session"].close()
+        limiter.close()
 
     @web.middleware
     async def security_middleware(request: web.Request, handler):
@@ -167,7 +175,9 @@ def create_gateway_app(
                     content_type="application/json",
                     headers={"Cache-Control": "no-store"},
                 )
-            allowed, retry_after = limiter.allow(_client_identity(request))
+            allowed, retry_after = await asyncio.to_thread(
+                limiter.allow, _client_identity(request)
+            )
             if not allowed:
                 raise web.HTTPTooManyRequests(
                     text='{"error":"rate limit exceeded"}',
