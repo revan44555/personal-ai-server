@@ -6,6 +6,7 @@ import base64
 import binascii
 import hmac
 import ipaddress
+import logging
 import json
 import os
 import re
@@ -252,6 +253,7 @@ def create_gateway_app(
                     "rag" if is_rag else
                     "skills"
                 )
+                request["tenant_category"] = category
                 try:
                     await asyncio.to_thread(
                         credential_store.record_usage, tenant_id, category,
@@ -262,7 +264,29 @@ def create_gateway_app(
                         content_type="application/json",
                         headers={"Cache-Control": "no-store"},
                     ) from exc
-        return await handler(request)
+
+        async def audit_response(status_code: int) -> None:
+            if credential_store is None or "tenant_id" not in request:
+                return
+            try:
+                await asyncio.to_thread(
+                    credential_store.record_audit_event,
+                    request["tenant_id"], request["tenant_category"],
+                    request.method, status_code,
+                )
+            except Exception:
+                logging.getLogger(__name__).exception("Tenant audit event could not be persisted.")
+
+        try:
+            response = await handler(request)
+        except web.HTTPException as exc:
+            await audit_response(exc.status)
+            raise
+        except Exception:
+            await audit_response(500)
+            raise
+        await audit_response(response.status)
+        return response
 
     async def proxy(request: web.Request) -> web.StreamResponse:
         tenant_id = request.get("tenant_id", "legacy")
