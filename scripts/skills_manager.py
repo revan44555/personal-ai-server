@@ -36,7 +36,7 @@ _MAX_BODY_CONTEXT = 12_000
 _MAX_REFERENCE_CONTEXT = 6_000
 def _tokens(value: str) -> set[str]:
     return set(re.findall(
-        r"[a-z0-9\\u00c0-\\u02af\\u0400-\\u04ff]{2,}",
+        r"[a-z0-9\u00c0-\u02af\u0400-\u04ff]{2,}",
         value.lower(),
     ))
 
