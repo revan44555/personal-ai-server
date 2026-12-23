@@ -2,7 +2,6 @@ import { createChatAPI } from "./api.js";
 import { consumeSSEStream } from "./sse-module.js";
 
 "use strict";
-"use strict";
 const $ = id => document.getElementById(id);
 const store = {
   get(area, key) { try { return JSON.parse(window[area].getItem(key)); } catch { return null; } },
@@ -59,8 +58,16 @@ function button(text, onClick) {
   b.addEventListener("click", onClick);
   return b;
 }
-function copy(text, b) {
-  navigator.clipboard.writeText(text).then(() => { const t = b.textContent; b.textContent = "Kopyalandı"; setTimeout(() => b.textContent = t, 1200); });
+async function copy(text, b) {
+  const original = b.textContent;
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error("Clipboard API bu brauzerdə əlçatan deyil.");
+    await navigator.clipboard.writeText(text);
+    b.textContent = "Kopyalandı";
+    setTimeout(() => { if (b.isConnected) b.textContent = original; }, 1400);
+  } catch (error) {
+    warn("Kopyalama alınmadı: " + (error.message || "icazə verilmədi"));
+  }
 }
 
 /* Model output is untrusted: it only ever reaches the page through textContent. */
@@ -123,7 +130,7 @@ function render() {
   const log = $("log");
   log.textContent = "";
   renderRoles();
-  if (!current.messages.length) log.append(el("p", "empty", "Nə haqqında danışaq?"));
+  // Empty chat home: intentionally no suggested questions or prompt cards.
   current.messages.forEach((m, i) => {
     const box = el("div", "msg " + m.role);
     const body = el("div", "body");
@@ -188,17 +195,23 @@ async function refreshRagDocuments() {
   for (const doc of documents) {
     const item = el("li");
     item.append(el("span", "", doc.name + " · " + doc.chunks + " hissə "));
-    item.append(button("Sil", async () => {
-      const deleted = await fetch("/rag/documents/" + encodeURIComponent(doc.id), {
-        method: "DELETE", headers: headers()
-      });
-      if (!deleted.ok) {
+    const remove = button("Sil", async () => {
+      remove.disabled = true;
+      $("rag-status").textContent = doc.name + " silinir…";
+      try {
+        const deleted = await fetch("/rag/documents/" + encodeURIComponent(doc.id), {
+          method: "DELETE", headers: headers()
+        });
         const error = await deleted.json().catch(() => ({}));
-        $("rag-status").textContent = error.error || "Sənəd silinmədi.";
-        return;
+        if (!deleted.ok) throw new Error(error.error || "Sənəd silinmədi (" + deleted.status + ").");
+        $("rag-status").textContent = doc.name + " silindi.";
+        await refreshRagDocuments();
+      } catch (error) {
+        $("rag-status").textContent = error.message || "Sənəd silinərkən bağlantı xətası.";
+        remove.disabled = false;
       }
-      await refreshRagDocuments();
-    }));
+    });
+    item.append(remove);
     list.append(item);
   }
 }
@@ -290,15 +303,24 @@ async function refreshSkills() {
       } finally { toggle.disabled = false; }
     });
     toggleLabel.prepend(toggle);
-    controls.append(toggleLabel, button("Sil", async () => {
+    const removeSkill = button("Sil", async () => {
       if (!confirm(skill.name + " Skill silinsin?")) return;
-      const result = await fetch("/skills/" + encodeURIComponent(skill.name), {
-        method: "DELETE", headers: headers()
-      });
-      const data = await result.json().catch(() => ({}));
-      if (!result.ok) { $("skill-status").textContent = data.error || "Skill silinmədi."; return; }
-      await refreshSkills();
-    }));
+      removeSkill.disabled = true;
+      $("skill-status").textContent = skill.name + " silinir…";
+      try {
+        const result = await fetch("/skills/" + encodeURIComponent(skill.name), {
+          method: "DELETE", headers: headers()
+        });
+        const data = await result.json().catch(() => ({}));
+        if (!result.ok) throw new Error(data.error || "Skill silinmədi (" + result.status + ").");
+        $("skill-status").textContent = skill.name + " silindi.";
+        await refreshSkills();
+      } catch (error) {
+        $("skill-status").textContent = error.message || "Skill silinərkən bağlantı xətası.";
+        removeSkill.disabled = false;
+      }
+    });
+    controls.append(toggleLabel, removeSkill);
     item.append(details, controls);
     list.append(item);
   }
