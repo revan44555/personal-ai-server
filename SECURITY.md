@@ -1,0 +1,58 @@
+# Security model and deployment limitations
+
+This document describes the current security boundary of the repository. It is not a claim of production certification or a substitute for a deployment-specific threat assessment.
+
+## Supported trust model
+
+The current gateway is designed for a **single trusted operator / single shared API credential** deployment.
+
+- The gateway requires one shared Bearer API key for inference, RAG, Skills, tools, and monitoring endpoints.
+- Rate limiting is keyed by a pseudonym derived from the client network address. It is not per-account or per-user quota enforcement.
+- All clients using the same gateway share one RAG database and one Skills directory.
+- There is no account system, tenant identity, per-user document ownership, or per-user deletion boundary.
+- Anyone who obtains the shared API key has the same application-level access as every other key holder.
+
+**Do not offer this deployment as a multi-user service for mutually untrusted users.** Network-level rate limiting does not create user isolation.
+
+## Data and execution boundaries
+
+| Area | Current protection | Remaining limitation |
+| --- | --- | --- |
+| Gateway | Bearer-key check, request-size cap, concurrency cap, persistent SQLite rate limit | One shared credential; no tenant authorization |
+| RAG | SQLite storage, bounded document sizes, file permissions, hybrid retrieval | Shared corpus; retrieved text can still influence model output despite prompt separation |
+| Imported Skills | ZIP path/size/ratio checks; scripts are not executed by the application | Skill content is untrusted reference material, not a sandboxed workflow |
+| Document parsing | PDF/DOCX/XLSX input and archive limits | Parser libraries run in the application process; no OS sandbox or resource cgroup |
+| Tools | Explicit tool allowlist and bounded arguments | Tool results remain external data and must not be treated as instructions |
+| Tunnel | Gateway authentication and rate limiting | Public exposure still depends on tunnel provider, TLS configuration, secret handling, and operator controls |
+
+## Deployment requirements
+
+Before exposing the gateway beyond a private test environment:
+
+1. Use a high-entropy, dedicated API key. Keep it in the platform's secret store; never commit it, place it in a notebook output, or include it in logs.
+2. Use HTTPS through a trusted tunnel or reverse proxy. Do not expose the inference server's loopback upstream directly.
+3. Persist the rate-limit database only on storage with appropriate access controls. Kaggle session storage is ephemeral.
+4. Restrict access to the host and its data directory. Protect RAG databases, WAL/SHM files, uploaded documents, model caches, and Skills files as sensitive data.
+5. Keep dependencies and the base runtime updated. Review dependency changes before deployment.
+6. Monitor authentication failures, rate-limit responses, process restarts, disk usage, and unexpected outbound traffic.
+7. Back up required data securely and test restoration. Do not assume an ephemeral notebook session is durable storage.
+8. Treat uploaded documents, retrieved passages, imported Skills, and tool results as untrusted input. Do not enable arbitrary code or shell execution based on their contents.
+
+## Required work before multi-user deployment
+
+A multi-user deployment requires a deliberate tenant-isolation design, not just additional API keys. At minimum:
+
+- Authenticate each user independently and derive the user identity from a verified credential, never from a request body field.
+- Add an immutable tenant/owner identifier to every document and chunk record.
+- Scope every RAG list, search, update, and delete operation to the authenticated owner.
+- Apply the same ownership checks to Skills, uploads, exports, and any future conversation history.
+- Prevent cross-tenant cache reuse and ensure logs do not disclose other users' data.
+- Add negative tests proving user A cannot list, search, read, export, update, or delete user B's data.
+- Define key rotation, account revocation, data retention, backup isolation, and migration behavior.
+- Run integration tests against a real multi-user configuration before describing the service as multi-tenant.
+
+Until these controls exist and are tested, retain the single-operator trust model above.
+
+## Reporting a vulnerability
+
+Do not publish credentials, personal documents, or exploit details in a public issue. Contact the repository maintainer privately with a concise impact description and reproducible steps that avoid exposing real user data.
