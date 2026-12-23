@@ -189,12 +189,46 @@ Document skills in the Anthropic repository include per-skill `LICENSE.txt` file
 To update an installed skill, remove it in Settings and import it again. The importer intentionally refuses silent overwrites. Skills are stored under `data/skills` by default; set `SKILLS_DIR` before starting the gateway to use a persistent volume or mounted Drive folder.
 
 
-## Optional tenant credentials
+## Tenant credentials and registry
 
-For deployments requiring isolated RAG and Skills data, set `TENANT_API_KEYS_JSON` in the notebook/runtime secret environment before the gateway starts. Its value must be a JSON object mapping one bearer key (at least 32 characters) to each unique tenant ID:
+Tenant mode can use either a static JSON map or the persistent SQLite credential registry. Configure only one mode.
+
+### Persistent registry (recommended)
+
+Set these environment variables before starting the gateway:
+
+- `TENANT_CREDENTIAL_DB_PATH`: path to the SQLite database on private, persistent storage.
+- `TENANT_CREDENTIAL_HMAC_KEY`: independent random secret of at least 32 characters. Keep it stable and back it up separately from the database.
+
+Generate an HMAC key on a trusted machine:
+
+    python -c "import secrets; print(secrets.token_urlsafe(48))"
+
+Create a tenant credential:
+
+    export TENANT_CREDENTIAL_DB_PATH=/secure/persistent/tenant_credentials.sqlite3
+    export TENANT_CREDENTIAL_HMAC_KEY='your-long-random-hmac-secret'
+    python scripts/manage_tenant_credentials.py add --tenant alpha --label laptop
+
+The command displays the generated `api_key` once. Store it in the client's secret manager; the registry stores only a keyed HMAC-SHA256 digest. The `credential_id` is used for administrative operations.
+
+List credentials without exposing API keys:
+
+    python scripts/manage_tenant_credentials.py list
+    python scripts/manage_tenant_credentials.py list --tenant alpha
+
+Revoke a key immediately (the running gateway checks registry state on each protected request):
+
+    python scripts/manage_tenant_credentials.py revoke CREDENTIAL_ID
+
+The management utility must run on the host with filesystem access to the registry and the HMAC key. It is not an HTTP endpoint. The registry database, WAL/SHM sidecars, and HMAC key are sensitive; protect backups and use persistent storage. A Kaggle session's local working directory is ephemeral unless saved and restored deliberately. Losing or changing the HMAC key invalidates all existing credentials.
+
+### Static compatibility mode
+
+For small deployments, `TENANT_API_KEYS_JSON` remains supported as a JSON object mapping bearer keys (at least 32 characters) to unique tenant IDs:
 
     {"<secret-key-for-alpha>":"alpha","<secret-key-for-beta>":"beta"}
 
-Do not commit the value, place it in notebook output, or log it. Kaggle and Colab launchers can read this value from a secret with the same name. Keep `LLAMA_API_KEY` configured separately: it remains the upstream llama-server credential and gateway rate-limit HMAC key, but is not accepted as a client credential when tenant mode is enabled. When configured, tenant credentials replace the legacy shared bearer key on protected gateway routes. The gateway derives tenant identity only from the matched credential. RAG document operations and Skills storage are tenant-scoped; existing RAG rows remain under the `legacy` tenant and are not automatically shared. Without this variable, the existing single-operator shared-key mode remains active.
+Do not commit this value, place it in notebook output, or log it. Kaggle and Colab launchers can read it from a secret with the same name. Keep `LLAMA_API_KEY` configured separately: it remains the upstream llama-server credential and gateway rate-limit HMAC key, but is not accepted as a client credential in tenant mode.
 
-This is an opt-in static credential map, not a complete user/account service. Key rotation requires updating the deployment secret and restarting the gateway. Keep a secure copy of the previous map for controlled rollback.
+Do not set `TENANT_API_KEYS_JSON` together with `TENANT_CREDENTIAL_DB_PATH`. Both tenant modes scope RAG document operations and Skills storage; existing RAG rows remain under the `legacy` tenant and are not automatically shared. Without either tenant mode, the existing single-operator shared-key mode remains active.
