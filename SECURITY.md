@@ -14,7 +14,7 @@ The default configuration remains **single trusted operator / single shared API 
 - Configure either the static map or the registry, never both. The registry HMAC key must be at least 32 characters and must remain stable; losing or rotating it without a planned migration invalidates every stored credential.
 - Registry database and SQLite sidecar files require private, persistent storage. Use `scripts/sqlite_backup.py` for consistent online backups and verified restores; back up the database and HMAC key separately and protect both. Kaggle session storage is ephemeral unless deliberately persisted.
 - RAG documents, retrieval, Skills directories (with owner-only directory permissions), and rate-limit buckets are scoped to the authenticated tenant. In tenant mode, the configured request-rate limit applies both to the tenant aggregate across client IPs and to each tenant/client-IP pair. Existing RAG records remain under `legacy` and are not visible to newly configured tenants.
-- Inference and the upstream model remain shared. Global monitoring endpoints are not exposed to tenant credentials. Registry mode records daily counts of rate-admitted authenticated requests by tenant and category (inference, tools, RAG, Skills); the local CLI can report these aggregates. This is request accounting, not token-based billing. There is no tenant-specific inference-token quota, tenant-scoped conversation history, remote account lifecycle, or tenant-aware audit console.
+- Inference and the upstream model remain shared. Global monitoring endpoints are not exposed to tenant credentials. Registry mode records daily counts of rate-admitted authenticated requests by tenant and category (inference, tools, RAG, Skills), retained for 365 days; the local CLI can report these aggregates. This is request accounting, not token-based billing. There is no tenant-specific inference-token quota, tenant-scoped conversation history, remote account lifecycle, or tenant-aware audit console.
 
 Do not describe the service as a fully managed production multi-tenant platform. The registry adds persistent credential lifecycle and immediate revocation, but it does not isolate every shared service or replace an external identity provider.
 
@@ -53,7 +53,7 @@ The following controls are still required before treating this as a complete mul
 - Add tenant scoping to any future server-side conversation history, caches, and background jobs before enabling those features.
 - Perform deployment-level security review and integration tests with two independent credentials and persistent storage.
 
-Until those controls exist, use tenant mode only where its documented RAG and Skills isolation boundaries are sufficient.
+Until those controls exist, use tenant mode only where the implemented RAG/Skills isolation, request-based quotas, shared inference service, and disabled global monitoring endpoints are acceptable.
 
 ## Reporting a vulnerability
 
