@@ -359,7 +359,7 @@ class SkillsManager:
             total = 0
             seen_paths: set[str] = set()
             for info in infos:
-                normalized_name = info.filename.replace("\\\\", "/")
+                normalized_name = info.filename.replace("\\", "/")
                 parts = PurePosixPath(_safe_relative(normalized_name)).parts
                 if len(parts) < 2:
                     raise SkillError("Each skill must be inside its own named directory.")
