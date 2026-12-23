@@ -176,7 +176,7 @@ class TenantCredentialStore:
 
     def record_usage(self, tenant_id: str, category: str) -> None:
         self._validate_tenant(tenant_id)
-        if category not in {"inference", "tools", "rag", "skills", "monitoring"}:
+        if category not in {"inference", "tools", "rag", "skills"}:
             raise CredentialError("Usage category is invalid.")
         now = datetime.now(timezone.utc)
         day = now.date().isoformat()
