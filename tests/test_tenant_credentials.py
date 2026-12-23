@@ -71,7 +71,14 @@ class TenantCredentialStoreTests(unittest.TestCase):
         store = TenantCredentialStore(":memory:", "hmac-secret-that-is-at-least-32-characters")
         try:
             store.create("tenant_usage")
+            store._db.execute(
+                "INSERT INTO tenant_usage_daily "
+                "(usage_date, tenant_id, category, request_count, last_request_at) "
+                "VALUES ('2000-01-01', 'tenant_usage', 'rag', 1, '2000-01-01T00:00:00+00:00')"
+            )
+            store._db.commit()
             store.record_usage("tenant_usage", "inference")
+            self.assertEqual(store.usage_summary(since="2000-01-01", until="2000-01-01"), [])
             store.record_usage("tenant_usage", "inference")
             store.record_usage("tenant_usage", "tools")
             all_rows = store.usage_summary()
