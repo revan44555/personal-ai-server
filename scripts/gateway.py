@@ -118,6 +118,14 @@ def create_gateway_app(
         raise ValueError("Gateway upstream must be a loopback HTTP URL.")
     if not api_key or not api_key.strip():
         raise ValueError("A non-empty API key is required for gateway rate-limit identity.")
+    if tenant_api_keys is None and os.environ.get("TENANT_API_KEYS_JSON"):
+        try:
+            configured_keys = json.loads(os.environ["TENANT_API_KEYS_JSON"])
+        except (TypeError, ValueError) as exc:
+            raise ValueError("TENANT_API_KEYS_JSON must contain a valid JSON object.") from exc
+        if not isinstance(configured_keys, dict):
+            raise ValueError("TENANT_API_KEYS_JSON must contain a JSON object.")
+        tenant_api_keys = configured_keys
     if tenant_api_keys is not None:
         if (not isinstance(tenant_api_keys, dict) or not tenant_api_keys
                 or any(not isinstance(key, str) or not key.strip() for key in tenant_api_keys)
