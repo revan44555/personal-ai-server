@@ -9,7 +9,7 @@ import secrets
 import sqlite3
 import stat
 import threading
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import uuid
 from pathlib import Path
 from typing import Any
@@ -192,6 +192,11 @@ class TenantCredentialStore:
                        request_count=request_count + 1,
                        last_request_at=excluded.last_request_at""",
                     (day, tenant_id, category, timestamp),
+                )
+                retention_cutoff = (now.date() - timedelta(days=365)).isoformat()
+                self._db.execute(
+                    "DELETE FROM tenant_usage_daily WHERE usage_date < ?",
+                    (retention_cutoff,),
                 )
                 self._db.commit()
             except Exception:
