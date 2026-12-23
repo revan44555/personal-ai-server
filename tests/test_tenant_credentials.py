@@ -67,6 +67,25 @@ class TenantCredentialStoreTests(unittest.TestCase):
         finally:
             store.close()
 
+    def test_daily_usage_is_aggregated_and_filterable(self):
+        store = TenantCredentialStore(":memory:", "hmac-secret-that-is-at-least-32-characters")
+        try:
+            store.create("tenant_usage")
+            store.record_usage("tenant_usage", "inference")
+            store.record_usage("tenant_usage", "inference")
+            store.record_usage("tenant_usage", "tools")
+            all_rows = store.usage_summary()
+            counts = {row["category"]: row["request_count"] for row in all_rows}
+            self.assertEqual(counts, {"inference": 2, "tools": 1})
+            self.assertEqual(len(store.usage_summary("tenant_usage")), 2)
+            self.assertEqual(store.usage_summary("another_tenant"), [])
+            with self.assertRaises(CredentialError):
+                store.record_usage("tenant_usage", "unknown")
+            with self.assertRaises(CredentialError):
+                store.usage_summary(since="not-a-date")
+        finally:
+            store.close()
+
     def test_tampered_tenant_identity_fails_closed(self):
         store = TenantCredentialStore(":memory:", "hmac-secret-that-is-at-least-32-characters")
         try:
