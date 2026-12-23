@@ -24,7 +24,7 @@ The Q4_K_M quant is a quality/size compromise. Do not assume a higher context, l
 ## Kaggle quick start
 
 1. Open kaggle/kaggle-launcher.ipynb in Kaggle.
-2. In Notebook Settings, select a GPU and enable Internet.
+2. In Notebook Settings, select a GPU and enable Internet. Generate a dedicated runtime cache key with `python scripts/runtime_manifest.py` on a trusted machine and save it as `RUNTIME_MANIFEST_HMAC_KEY` in Kaggle Secrets and Colab Secrets. Use the same value in both environments; never commit it or put it in Drive.
 3. Run all cells in order.
 4. After the first successful run, use **Save Version** with outputs enabled. Attach the saved output as an Input Dataset in later sessions.
 5. The launcher verifies model SHA-256 and GGUF magic, resolves and records the Hugging Face revision, validates runtime ELF files and hashes, checks dynamic library dependencies, and reuses a compatible CUDA runtime Dataset when available.
@@ -38,11 +38,11 @@ Save these output directories as a Kaggle Dataset. If you chose the model from a
 - /kaggle/working/model-cache/ — model cache, SHA-256 manifest and resolved source revision metadata.
 - /kaggle/working/llama-runtime/ — llama-server, shared libraries and build-info.json.
 
-Runtime artifacts are accepted only when the manifest matches the exact llama.cpp commit, includes the current GPU compute capability, and validates the hashes of all required runtime files.
+Runtime artifacts are accepted only when the manifest has a valid HMAC-SHA256 signature from the out-of-band `RUNTIME_MANIFEST_HMAC_KEY`, is within its 90-day validity window, matches the exact llama.cpp commit, includes the current GPU compute capability, and validates the hashes of all required runtime files. If the key is absent, cached runtimes are rejected; a fresh build remains usable locally but is not persisted to Drive.
 
 ### Google Drive runtime restore
 
-For runtime archives, the Kaggle launcher probes Google Drive byte-range support before starting parallel transfer. When supported, it downloads 8 MiB ranges with at most four concurrent connections. Every response must be HTTP 206 with the exact requested `Content-Range` and byte count; the assembled archive is checked against Drive's MD5 metadata before it can be extracted. If Drive ignores Range requests, the launcher automatically uses the sequential downloader. Transient range failures are retried with bounded backoff; if the parallel transfer still fails, all partial ranges are discarded and the complete archive is retried sequentially. Failed or incomplete downloads remain temporary and are never promoted as a usable cache. The extracted runtime still passes the existing llama.cpp/CUDA compatibility, ELF and per-file SHA-256 checks.
+For runtime archives, the Kaggle launcher probes Google Drive byte-range support before starting parallel transfer. When supported, it downloads 8 MiB ranges with at most four concurrent connections. Every response must be HTTP 206 with the exact requested `Content-Range` and byte count; the assembled archive is checked against Drive's MD5 and SHA-256 metadata when available before it can be extracted. If Drive ignores Range requests, the launcher automatically uses the sequential downloader. Transient range failures are retried with bounded backoff; if the parallel transfer still fails, all partial ranges are discarded and the complete archive is retried sequentially. Failed or incomplete downloads remain temporary and are never promoted as a usable cache. The extracted runtime still passes its out-of-band HMAC authentication-tag and expiry checks, plus llama.cpp/CUDA compatibility, ELF and per-file SHA-256 checks.
 
 ## Configuration
 

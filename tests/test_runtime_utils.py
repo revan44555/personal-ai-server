@@ -6,7 +6,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-import runtime_utils as ru  # noqa: E402
+import runtime_utils as ru
+from runtime_manifest import sign_runtime_manifest  # noqa: E402
 
 COMMIT = "45b8962622cd60fd84454822e4ceb8744eb6a875"
 
@@ -93,6 +94,28 @@ class BackupStatusTests(unittest.TestCase):
         info["cuda_architectures"] = ["75", "86"]
         (d / "build-info.json").write_text(json.dumps(info))
         self.assertTrue(ru.bin_backup_status(d, "86", COMMIT)[0])
+
+    def test_signed_runtime_manifest_is_required_and_verified(self):
+        d = make_backup(self.root / "signed")
+        key = "k" * 43
+        sign_runtime_manifest(d, key)
+        self.assertTrue(ru.bin_backup_status(
+            d, "75", COMMIT, require_hashes=True,
+            require_signature=True, manifest_key=key,
+        )[0])
+        self.assertFalse(ru.bin_backup_status(
+            d, "75", COMMIT, require_hashes=True,
+            require_signature=True, manifest_key="x" * 43,
+        )[0])
+
+    def test_unsigned_runtime_manifest_is_rejected_when_signature_required(self):
+        d = make_backup(self.root / "unsigned")
+        ok, reason = ru.bin_backup_status(
+            d, "75", COMMIT, require_hashes=True,
+            require_signature=True, manifest_key="k" * 43,
+        )
+        self.assertFalse(ok)
+        self.assertIn("signature file is missing", reason)
 
     def test_missing_hash_manifest_rejected_when_required(self):
         d = make_backup(self.root / "b")

@@ -99,11 +99,18 @@ def _is_elf(path: Path) -> bool:
 
 
 def bin_backup_status(bin_dir: str | Path, expected_arch: str,
-                      expected_commit: str, require_hashes: bool = False) -> tuple[bool, str]:
-    """Validate runtime manifest, required files and ELF headers before accepting a cache."""
+                      expected_commit: str, require_hashes: bool = False,
+                      require_signature: bool = False,
+                      manifest_key: str | None = None) -> tuple[bool, str]:
+    """Validate signed runtime metadata, required files and ELF headers before accepting a cache."""
     directory = Path(bin_dir)
     if not directory.is_dir():
         return False, "runtime directory does not exist"
+    if require_signature:
+        from runtime_manifest import verify_runtime_manifest
+        ok, reason = verify_runtime_manifest(directory, manifest_key)
+        if not ok:
+            return False, reason
     missing = [name for name in REQUIRED_BIN_FILES if not (directory / name).is_file()]
     if missing:
         return False, f"missing files: {missing}"
@@ -138,10 +145,14 @@ def bin_backup_status(bin_dir: str | Path, expected_arch: str,
 
 
 def find_runtime_backup(drive_root: str | Path, arch: str,
-                        expected_commit: str) -> tuple[Path | None, str]:
-    """Only a runtime whose commit and file hashes are recorded may be executed."""
+                        expected_commit: str,
+                        manifest_key: str | None = None) -> tuple[Path | None, str]:
+    """Only a runtime with a valid out-of-band manifest signature may be executed."""
     current = Path(drive_root) / "bin" / f"sm{arch}"
-    ok, reason = bin_backup_status(current, arch, expected_commit, require_hashes=True)
+    ok, reason = bin_backup_status(
+        current, arch, expected_commit, require_hashes=True,
+        require_signature=True, manifest_key=manifest_key,
+    )
     if ok:
         return current, reason
     return None, f"no valid runtime: sm{arch} -> {reason}"

@@ -24,3 +24,15 @@
 Automated tests cover token-bucket refill and bounded memory, missing/wrong/valid API keys, unauthenticated health checks, oversized bodies, rate-limit responses, and chunk-by-chunk streaming. Kaggle notebook code cells are syntax-checked by CI.
 
 A real Kaggle GPU and public-tunnel integration run is still required to validate provider-specific client-IP headers and end-to-end streaming.
+
+
+## Runtime cache authenticity
+
+- Runtime build-info.json is authenticated with HMAC-SHA256; its key is supplied only through Kaggle/Colab Secrets and never stored with the Drive archive.
+- The signed metadata contains an issue time and a 90-day expiry. Missing, invalid, wrong-key, tampered, future-dated, or expired signatures are rejected.
+- The runtime manifest signature authenticates the per-file SHA-256 list, CUDA architectures, CUDA version and pinned llama.cpp commit.
+- Google Drive SHA-256 metadata is checked in addition to the existing size and MD5 checks when the API supplies it. Drive checksums detect transfer corruption; the out-of-band HMAC key establishes authenticity.
+- Without RUNTIME_MANIFEST_HMAC_KEY, cached runtime restore and upload are disabled. Freshly built runtimes remain usable for the current session.
+- HMAC is symmetric: both Kaggle and Colab need the same secret. A compromised notebook runtime that can read this secret can create valid signatures; this mechanism protects against cache/Drive modification by parties who do not possess the secret, not against a compromised runtime or secret store.
+
+- The 90-day expiry bounds replay of old signed caches; there is no remote monotonic high-water mark, so a previously valid cache could be replayed until it expires. The cache still has to match the pinned source commit, CUDA target and authenticated file hashes.

@@ -138,7 +138,7 @@ class DriveRangeDownloadTests(unittest.TestCase):
             _RangeUnsupported("Range not supported")
         )
 
-        def sequential(file_id, destination, total, expected_md5, name):
+        def sequential(file_id, destination, total, expected_md5, name, expected_sha256=None):
             destination.write_bytes(payload)
 
         self.client._download_sequential = sequential
@@ -159,7 +159,7 @@ class DriveRangeDownloadTests(unittest.TestCase):
         def fail_range(*args, **kwargs):
             raise DriveCacheError("simulated range failure")
 
-        def sequential(file_id, destination, total, expected_md5, name):
+        def sequential(file_id, destination, total, expected_md5, name, expected_sha256=None):
             destination.write_bytes(payload)
 
         self.client._download_range = fail_range
@@ -177,11 +177,14 @@ class DriveRangeDownloadTests(unittest.TestCase):
             path = Path(directory) / "archive.tar"
             path.write_bytes(b"runtime-cache")
             digest = hashlib.md5(b"runtime-cache").hexdigest()
-            DriveCache._verify_download(path, len(b"runtime-cache"), digest)
+            sha256 = hashlib.sha256(b"runtime-cache").hexdigest()
+            DriveCache._verify_download(path, len(b"runtime-cache"), digest, sha256)
             with self.assertRaises(DriveCacheError):
                 DriveCache._verify_download(path, len(b"runtime-cache") + 1, digest)
             with self.assertRaises(DriveCacheError):
                 DriveCache._verify_download(path, len(b"runtime-cache"), "0" * 32)
+            with self.assertRaises(DriveCacheError):
+                DriveCache._verify_download(path, len(b"runtime-cache"), digest, "0" * 64)
 
 
 if __name__ == "__main__":

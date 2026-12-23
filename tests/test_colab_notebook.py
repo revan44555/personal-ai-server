@@ -21,6 +21,16 @@ class ColabNotebookTests(unittest.TestCase):
                 with self.subTest(cell=index):
                     ast.parse(source)
 
+    def test_runtime_cache_requires_signed_manifest(self):
+        source = "\\n".join(
+            "".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"]
+            for cell in self.data["cells"] if cell["cell_type"] == "code"
+        )
+        self.assertIn("RUNTIME_MANIFEST_HMAC_KEY", source)
+        self.assertIn("find_runtime_backup(DRIVE_ROOT, ARCH, CFG['llama_cpp_commit'], manifest_key=RUNTIME_MANIFEST_KEY)", source)
+        self.assertIn("sign_runtime_manifest(runtime_build_dir, RUNTIME_MANIFEST_KEY)", source)
+        self.assertIn("PERSIST_BIN_DIR': str(runtime_build_dir)", source)
+
     def test_runtime_searches_for_host_cuda_driver(self):
         source = "\n".join(
             "".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"]

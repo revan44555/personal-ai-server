@@ -113,7 +113,7 @@ class DriveCache:
         query = f"name='{self._q(name)}' and '{self._q(parent_id)}' in parents and trashed=false"
         results, token = [], None
         while True:
-            params = {"q": query, "pageSize": 100, "fields": "nextPageToken,files(id,name,size,mimeType,md5Checksum)"}
+            params = {"q": query, "pageSize": 100, "fields": "nextPageToken,files(id,name,size,mimeType,md5Checksum,sha256Checksum)"}
             if token:
                 params["pageToken"] = token
             response = self._request("GET", self.API + "/files", params=params)
@@ -160,22 +160,31 @@ class DriveCache:
         return start, end, total
 
     @staticmethod
-    def _verify_download(path: Path, expected_size: int | None, expected_md5: str | None) -> None:
+    def _verify_download(path: Path, expected_size: int | None,
+                         expected_md5: str | None,
+                         expected_sha256: str | None = None) -> None:
         actual_size = path.stat().st_size
         if expected_size is not None and expected_size > 0 and actual_size != expected_size:
             raise DriveCacheError(
                 f"Incomplete Drive download: {actual_size}/{expected_size} bytes"
             )
-        if expected_md5:
-            digest = hashlib.md5()
+        md5_digest = hashlib.md5() if expected_md5 else None
+        sha256_digest = hashlib.sha256() if expected_sha256 else None
+        if md5_digest or sha256_digest:
             with path.open("rb") as handle:
                 for block in iter(lambda: handle.read(8 * 1024 * 1024), b""):
-                    digest.update(block)
-            actual_md5 = digest.hexdigest()
-            if actual_md5.lower() != expected_md5.lower():
-                raise DriveCacheError(
-                    f"Drive MD5 mismatch: got {actual_md5}, expected {expected_md5}"
-                )
+                    if md5_digest:
+                        md5_digest.update(block)
+                    if sha256_digest:
+                        sha256_digest.update(block)
+        if md5_digest and md5_digest.hexdigest().lower() != expected_md5.lower():
+            raise DriveCacheError(
+                f"Drive MD5 mismatch: got {md5_digest.hexdigest()}, expected {expected_md5}"
+            )
+        if sha256_digest and sha256_digest.hexdigest().lower() != expected_sha256.lower():
+            raise DriveCacheError(
+                f"Drive SHA-256 mismatch: got {sha256_digest.hexdigest()}, expected {expected_sha256}"
+            )
 
     def _probe_range(self, file_id: str, total: int) -> str | None:
         """Confirm that Drive really returns byte 0 only, not a full 200 response."""
@@ -311,6 +320,7 @@ class DriveCache:
     def _download_sequential(
         self, file_id: str, destination: Path, total: int,
         expected_md5: str | None, name: str,
+        expected_sha256: str | None = None,
     ) -> None:
         temporary = destination.with_suffix(destination.suffix + ".partial")
         last_error = None
@@ -339,7 +349,7 @@ class DriveCache:
                     _write_progress(f"Drive download {name}", done, total, started)
                     _finish_progress()
                 response_size = int(response.headers.get("Content-Length", "0") or 0)
-                self._verify_download(temporary, total or response_size or None, expected_md5)
+                self._verify_download(temporary, total or response_size or None, expected_md5, expected_sha256)
                 temporary.replace(destination)
                 return
             except (requests.RequestException, DriveCacheError) as exc:
@@ -372,12 +382,13 @@ class DriveCache:
         file_id = item["id"]
         total = int(item.get("size", 0))
         expected_md5 = item.get("md5Checksum")
+        expected_sha256 = item.get("sha256Checksum")
         destination = Path(destination)
         destination.parent.mkdir(parents=True, exist_ok=True)
 
         # Small or metadata-less files are simpler and faster as one request.
         if total <= 0 or total < chunk_size or workers <= 1:
-            self._download_sequential(file_id, destination, total, expected_md5, name)
+            self._download_sequential(file_id, destination, total, expected_md5, name, expected_sha256)
             return True
 
         parts_dir = destination.with_name(destination.name + ".parts")
@@ -391,12 +402,12 @@ class DriveCache:
         except _RangeUnsupported as exc:
             print(f"Drive parallel download unavailable: {exc} Falling back to sequential.")
             shutil.rmtree(parts_dir, ignore_errors=True)
-            self._download_sequential(file_id, destination, total, expected_md5, name)
+            self._download_sequential(file_id, destination, total, expected_md5, name, expected_sha256)
             return True
         except (DriveCacheError, requests.RequestException) as exc:
             print(f"Drive range probe failed: {exc} Falling back to sequential download.")
             shutil.rmtree(parts_dir, ignore_errors=True)
-            self._download_sequential(file_id, destination, total, expected_md5, name)
+            self._download_sequential(file_id, destination, total, expected_md5, name, expected_sha256)
             return True
 
         segments = self._range_segments(total, chunk_size)
@@ -436,7 +447,7 @@ class DriveCache:
                         for block in iter(lambda: source.read(8 * 1024 * 1024), b""):
                             output.write(block)
 
-            self._verify_download(temporary, total, expected_md5)
+            self._verify_download(temporary, total, expected_md5, expected_sha256)
             temporary.replace(destination)
             _finish_progress()
             return True
@@ -444,7 +455,7 @@ class DriveCache:
             print(f"\nDrive range support changed during transfer: {exc}")
             temporary.unlink(missing_ok=True)
             shutil.rmtree(parts_dir, ignore_errors=True)
-            self._download_sequential(file_id, destination, total, expected_md5, name)
+            self._download_sequential(file_id, destination, total, expected_md5, name, expected_sha256)
             return True
         except (DriveCacheError, requests.RequestException) as exc:
             # Range support can be advertised but still fail under throttling or edge
@@ -453,7 +464,7 @@ class DriveCache:
             temporary.unlink(missing_ok=True)
             shutil.rmtree(parts_dir, ignore_errors=True)
             print(f"Parallel Drive download failed: {exc}. Retrying sequentially.")
-            self._download_sequential(file_id, destination, total, expected_md5, name)
+            self._download_sequential(file_id, destination, total, expected_md5, name, expected_sha256)
             return True
         except Exception:
             temporary.unlink(missing_ok=True)

@@ -94,6 +94,18 @@ class KaggleNotebookTests(unittest.TestCase):
         self.assertLess(smoke_index, tunnel_index)
         self.assertLess(tunnel_index, shutdown_index)
 
+    def test_runtime_cache_requires_out_of_band_manifest_key(self):
+        sources = [
+            "".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"]
+            for cell in self.data["cells"] if cell["cell_type"] == "code"
+        ]
+        setup = next(source for source in sources if "RUNTIME_MANIFEST_HMAC_KEY" in source)
+        runtime = next(source for source in sources if "def validate_runtime(" in source)
+        self.assertIn("UserSecretsClient().get_secret", setup)
+        self.assertIn("sign_runtime_manifest", runtime)
+        self.assertIn("require_signature=require_signature", runtime)
+        self.assertIn("and RUNTIME_MANIFEST_KEY", runtime)
+
     def test_kaggle_safety_and_reproducibility_guards(self):
         source = "\n".join(
             "".join(c["source"]) if isinstance(c["source"], list) else c["source"]

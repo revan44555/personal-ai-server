@@ -89,6 +89,10 @@ Bilmen gerekenler:
 
 Public Kaggle gateway: /v1/* is Bearer-key protected; default limit is 20 requests/minute per client IP, request bodies are capped at 2 MiB, and up to two upstream requests are active at once. Rate-limit counters are in-memory and reset with the notebook session.
 
+## Runtime cache integrity
+
+Runtime caches are reused only when their build manifest has a valid HMAC-SHA256 authentication tag. Generate a dedicated key on a trusted machine with `python scripts/runtime_manifest.py`, then save the same output as `RUNTIME_MANIFEST_HMAC_KEY` in Kaggle Secrets and Colab Secrets. Never commit the key or store it in Google Drive. Without this key, the runtime is built locally and is not reused or uploaded as a cache. Signed manifests expire after 90 days; rotating the key invalidates old caches.
+
 ## Google Colab
 
 [`colab/colab-launcher.ipynb`](colab/colab-launcher.ipynb) sunucuyu yalnızca Colab içinde açar; internetten erişim yoktur.
