@@ -72,7 +72,7 @@ class QuickTunnel:
 
     def start(self, base_url: str, api_key: str, model_name: str, timeout: float = 90) -> str:
         if not (api_key or "").strip():
-            raise RuntimeError("Refusing to open a public tunnel without LLAMA_API_KEY.")
+            raise RuntimeError("Refusing to open a public tunnel without a valid gateway Bearer key.")
         require_auth(base_url, api_key, model_name)
         env = os.environ.copy()
         env.pop("LLAMA_API_KEY", None)
@@ -144,7 +144,7 @@ class NgrokTunnel:
 
     def start(self, base_url: str, api_key: str, model_name: str) -> str:
         if not (api_key or "").strip():
-            raise RuntimeError("Refusing to open a public tunnel without LLAMA_API_KEY.")
+            raise RuntimeError("Refusing to open a public tunnel without a valid gateway Bearer key.")
         require_auth(base_url, api_key, model_name)
         self._sdk = self._load()
         options = {"authtoken": self.authtoken}
