@@ -67,6 +67,24 @@ class TenantCredentialStoreTests(unittest.TestCase):
         finally:
             store.close()
 
+    def test_static_credential_import_is_idempotent_and_never_reactivates_revoked_keys(self):
+        store = TenantCredentialStore(":memory:", "hmac-secret-that-is-at-least-32-characters")
+        token = "existing-static-tenant-key-0123456789abcdef"
+        try:
+            first = store.import_credential(token, "tenant_import")
+            second = store.import_credential(token, "tenant_import")
+            self.assertTrue(first["imported"])
+            self.assertFalse(second["imported"])
+            self.assertEqual(first["credential_id"], second["credential_id"])
+            with self.assertRaises(CredentialError):
+                store.import_credential(token, "another_tenant")
+            self.assertTrue(store.revoke(first["credential_id"]))
+            with self.assertRaises(CredentialError):
+                store.import_credential(token, "tenant_import")
+            self.assertIsNone(store.authenticate("Bearer " + token))
+        finally:
+            store.close()
+
     def test_daily_usage_is_aggregated_and_filterable(self):
         store = TenantCredentialStore(":memory:", "hmac-secret-that-is-at-least-32-characters")
         try:
