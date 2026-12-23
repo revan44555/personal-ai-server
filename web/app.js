@@ -694,8 +694,15 @@ $("skill-export").addEventListener("click", exportSkillsZip);
 $("skill-zip").addEventListener("change", importSkillsZip);
 $("monitor-refresh").addEventListener("click", refreshMonitoring);
 $("file").addEventListener("change", async e => { await addFiles([...e.target.files]); e.target.value = ""; });
-$("new-btn").addEventListener("click", () => { open_(current.messages.length ? newChat() : current); $("input").focus(); });
-$("history-btn").addEventListener("click", () => { listChats(); $("history").showModal(); });
+$("new-btn").addEventListener("click", () => {
+  if (matchMedia("(max-width:760px)").matches) closeSidebar();
+  open_(current.messages.length ? newChat() : current);
+  $("input").focus();
+});
+$("history-btn").addEventListener("click", () => {
+  if (matchMedia("(max-width:760px)").matches) closeSidebar();
+  listChats(); $("history").showModal();
+});
 $("close-history").addEventListener("click", () => $("history").close());
 $("export-btn").addEventListener("click", () => {
   const text = current.messages.map(m => (m.role === "user" ? "## Sən\n\n" : "## AI\n\n") + content(m)).join("\n\n");
