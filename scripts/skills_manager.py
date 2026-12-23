@@ -1,0 +1,316 @@
+"""Safe Agent Skills manager with GitHub import and progressive disclosure.
+
+Imported scripts are stored as inert text. This application never executes skill scripts.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import tempfile
+from pathlib import Path, PurePosixPath
+from typing import Any
+from urllib.parse import quote
+
+import requests
+import yaml
+
+_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_RESERVED_NAMES = {"activate", "import"}
+_ALLOWED_FRONTMATTER_FIELDS = {
+    "name", "description", "license", "compatibility", "metadata", "allowed-tools",
+}
+_REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$")
+_TEXT_SUFFIXES = {
+    ".md", ".txt", ".py", ".sh", ".js", ".mjs", ".json", ".yaml", ".yml",
+    ".csv", ".tsv", ".html", ".css", ".xml", ".toml", ".sql",
+}
+_MAX_SKILL_MD = 128 * 1024
+_MAX_FILE = 512 * 1024
+_MAX_TOTAL = 4 * 1024 * 1024
+_MAX_FILES = 80
+_MAX_SKILLS = 100
+_MAX_BODY_CONTEXT = 12_000
+_MAX_REFERENCE_CONTEXT = 6_000
+_SKILL_ALIASES = {
+    "pdf": {"pdf", "sənəd", "sənədlər", "pdf-i", "pdfdə"},
+    "docx": {"docx", "word", "sənəd", "hesabat", "məktub"},
+    "pptx": {"pptx", "powerpoint", "slayd", "slaydlar", "təqdimat"},
+    "xlsx": {"xlsx", "excel", "cədvəl", "cədvəllər", "spreadsheet"},
+    "frontend-design": {"ui", "interfeys", "dizayn", "frontend", "veb"},
+    "webapp-testing": {"test", "sınaq", "yoxla", "brauzer", "browser"},
+    "skill-creator": {"skill", "bacarıq", "təlimat", "workflow"},
+}
+
+
+class SkillError(ValueError):
+    """Invalid, unsafe, or unavailable skill."""
+
+
+def _safe_relative(path: str) -> str:
+    candidate = PurePosixPath(path)
+    if candidate.is_absolute() or not candidate.parts or any(
+        part in {"", ".", ".."} for part in candidate.parts
+    ):
+        raise SkillError("Skill contains an unsafe file path.")
+    return candidate.as_posix()
+
+
+def _read_skill(path: Path, *, require_folder_match: bool = True) -> tuple[dict[str, Any], str]:
+    skill_file = path / "SKILL.md"
+    if not skill_file.is_file() or skill_file.is_symlink():
+        raise SkillError("SKILL.md is missing or is not a regular file.")
+    raw = skill_file.read_text(encoding="utf-8").replace("\\r\\n", "\\n")
+    if len(raw.encode("utf-8")) > _MAX_SKILL_MD:
+        raise SkillError("SKILL.md exceeds the 128 KiB limit.")
+    if not raw.startswith("---\n"):
+        raise SkillError("SKILL.md must begin with YAML frontmatter.")
+    end = raw.find("\n---\n", 4)
+    if end < 0:
+        raise SkillError("YAML frontmatter closing delimiter is missing.")
+    try:
+        metadata = yaml.safe_load(raw[4:end]) or {}
+    except yaml.YAMLError as exc:
+        raise SkillError("SKILL.md frontmatter is not valid YAML.") from exc
+    if not isinstance(metadata, dict):
+        raise SkillError("Skill frontmatter must be a YAML mapping.")
+    unknown_fields = set(metadata) - _ALLOWED_FRONTMATTER_FIELDS
+    if unknown_fields:
+        raise SkillError("Unsupported frontmatter field(s): " + ", ".join(sorted(unknown_fields)))
+    name = metadata.get("name")
+    description = metadata.get("description")
+    if (not isinstance(name, str) or not _NAME.fullmatch(name)
+            or len(name) > 64 or name in _RESERVED_NAMES):
+        raise SkillError("Skill name must be 1–64 lowercase letters, digits and single hyphens.")
+    if require_folder_match and name != path.name:
+        raise SkillError("Skill name must match its containing directory.")
+    if not isinstance(description, str) or not description.strip() or len(description) > 1024:
+        raise SkillError("Skill description must contain 1–1024 characters.")
+    extra_metadata = metadata.get("metadata")
+    if extra_metadata is not None and (
+        not isinstance(extra_metadata, dict)
+        or any(not isinstance(key, str) or not isinstance(value, str)
+               for key, value in extra_metadata.items())
+    ):
+        raise SkillError("Skill metadata must be a mapping of string keys and values.")
+    allowed_tools = metadata.get("allowed-tools")
+    if allowed_tools is not None and not isinstance(allowed_tools, str):
+        raise SkillError("Skill allowed-tools must be a space-separated string.")
+    compatibility = metadata.get("compatibility")
+    if compatibility is not None and (
+        not isinstance(compatibility, str) or len(compatibility) > 500
+    ):
+        raise SkillError("Skill compatibility must be a string of at most 500 characters.")
+    license_value = metadata.get("license")
+    if license_value is not None and not isinstance(license_value, str):
+        raise SkillError("Skill license must be a string.")
+    return metadata, raw[end + 5:].strip()
+
+
+class SkillsManager:
+    def __init__(self, root: str | Path):
+        self.root = Path(root).expanduser().resolve()
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def list_skills(self) -> list[dict[str, Any]]:
+        result = []
+        for folder in sorted(self.root.iterdir()):
+            if not folder.is_dir() or folder.is_symlink():
+                continue
+            try:
+                metadata, body = _read_skill(folder)
+                state_path = folder / ".skill-state.json"
+                state = {}
+                if state_path.is_file() and not state_path.is_symlink():
+                    try:
+                        state = json.loads(state_path.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        state = {}
+                result.append({
+                    "name": metadata["name"],
+                    "description": metadata["description"],
+                    "license": metadata.get("license", ""),
+                    "compatibility": metadata.get("compatibility", ""),
+                    "enabled": state.get("enabled", True) is True,
+                    "instruction_chars": len(body),
+                })
+            except (OSError, SkillError):
+                continue
+        return result
+
+    def set_enabled(self, name: str, enabled: bool) -> dict[str, Any]:
+        folder = self._folder(name)
+        metadata, _ = _read_skill(folder)
+        temp = folder / ".skill-state.json.tmp"
+        temp.write_text(json.dumps({"enabled": enabled}), encoding="utf-8")
+        temp.replace(folder / ".skill-state.json")
+        return {"name": metadata["name"], "enabled": enabled}
+
+    def remove(self, name: str) -> bool:
+        folder = self._folder(name)
+        if not folder.exists():
+            return False
+        if folder.is_symlink():
+            raise SkillError("Refusing to remove a symbolic link.")
+        shutil.rmtree(folder)
+        return True
+
+    def _folder(self, name: str) -> Path:
+        if not isinstance(name, str) or not _NAME.fullmatch(name) or name in _RESERVED_NAMES:
+            raise SkillError("Invalid or reserved skill name.")
+        folder = self.root / name
+        if folder.parent != self.root:
+            raise SkillError("Invalid skill path.")
+        if folder.is_symlink():
+            raise SkillError("Symbolic links are not valid installed skills.")
+        return folder
+
+    def import_github(self, repository: str, path: str, ref: str = "main") -> dict[str, Any]:
+        """Import one skill directory from a public GitHub repository; never execute files."""
+        if not isinstance(repository, str) or not _REPO.fullmatch(repository):
+            raise SkillError("Repository must use owner/repository format.")
+        if (not isinstance(ref, str) or not ref or len(ref) > 120
+                or ref.startswith("-") or any(ord(char) < 32 for char in ref)
+                or any(part in {"", ".", ".."} for part in ref.split("/"))):
+            raise SkillError("Invalid Git ref.")
+        if not isinstance(path, str):
+            raise SkillError("Skill path must be a string.")
+        path = _safe_relative(path.strip("/"))
+        if len(path) > 300:
+            raise SkillError("Skill path is too long.")
+        headers = {"Accept": "application/vnd.github+json", "User-Agent": "personal-ai-server-skills"}
+        tree_url = (
+            "https://api.github.com/repos/" + repository +
+            "/git/trees/" + quote(ref, safe="")
+        )
+        try:
+            response = requests.get(
+                tree_url, headers=headers, params={"recursive": "1"}, timeout=(5, 20)
+            )
+            if response.status_code == 404:
+                raise SkillError("GitHub repository, ref or tree was not found.")
+            response.raise_for_status()
+            tree_data = response.json()
+        except requests.RequestException as exc:
+            raise SkillError("Could not read the GitHub repository tree.") from exc
+        except ValueError as exc:
+            raise SkillError("GitHub returned invalid tree JSON.") from exc
+        if not isinstance(tree_data, dict):
+            raise SkillError("GitHub returned an invalid Git tree.")
+        entries = tree_data.get("tree")
+        if not isinstance(entries, list) or tree_data.get("truncated"):
+            raise SkillError("GitHub tree is missing or truncated; import a smaller repository path.")
+        prefix = path + "/"
+        selected = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            item_path = entry.get("path", "")
+            if not isinstance(item_path, str) or not item_path.startswith(prefix):
+                continue
+            relative = _safe_relative(item_path[len(prefix):])
+            if entry.get("type") != "blob" or entry.get("mode") == "120000":
+                continue
+            suffix = Path(relative).suffix.lower()
+            if relative not in {"SKILL.md", "LICENSE", "LICENSE.txt", "NOTICE", "NOTICE.md"} and suffix not in _TEXT_SUFFIXES:
+                continue
+            if relative != "SKILL.md" and relative not in {"LICENSE", "LICENSE.txt", "NOTICE", "NOTICE.md"} and not (
+                relative.startswith(("references/", "scripts/", "assets/"))
+            ):
+                continue
+            size = entry.get("size", 0)
+            if not isinstance(size, int) or size < 0 or size > _MAX_FILE:
+                raise SkillError("A skill resource exceeds the 512 KiB per-file limit.")
+            selected.append((relative, size))
+        selected.sort(key=lambda item: (item[0] != "SKILL.md", item[0]))
+        if not selected or selected[0][0] != "SKILL.md":
+            raise SkillError("The selected directory does not contain SKILL.md.")
+        if len(selected) > _MAX_FILES or sum(size for _, size in selected) > _MAX_TOTAL:
+            raise SkillError("Skill bundle exceeds the file-count or 4 MiB size limit.")
+
+        destination_name = path.rsplit("/", 1)[-1]
+        if not _NAME.fullmatch(destination_name):
+            raise SkillError("Skill directory name must use lowercase kebab-case.")
+        if len(self.list_skills()) >= _MAX_SKILLS and not self._folder(destination_name).exists():
+            raise SkillError("The skill library is full (100 skills maximum).")
+        raw_base = "https://raw.githubusercontent.com/" + repository + "/" + quote(ref, safe="")
+        staging = Path(tempfile.mkdtemp(prefix=".skill-import-", dir=self.root))
+        try:
+            for relative, expected_size in selected:
+                safe_path = _safe_relative(relative)
+                target = staging.joinpath(*PurePosixPath(safe_path).parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                url = raw_base + "/" + "/".join(quote(part, safe="") for part in PurePosixPath(safe_path).parts)
+                download = requests.get(url, headers={"User-Agent": headers["User-Agent"]}, timeout=(5, 20))
+                download.raise_for_status()
+                content = download.content
+                if len(content) != expected_size or len(content) > _MAX_FILE:
+                    raise SkillError("GitHub resource size changed during import.")
+                try:
+                    text = content.decode("utf-8")
+                except UnicodeDecodeError:
+                    continue
+                target.write_text(text, encoding="utf-8")
+            metadata, _ = _read_skill(staging, require_folder_match=False)
+            if metadata["name"] != destination_name:
+                raise SkillError("Skill name must match the selected GitHub directory.")
+            destination = self._folder(destination_name)
+            if destination.exists():
+                raise SkillError("This skill is already installed. Remove it before importing an update.")
+            staging.replace(destination)
+        except (requests.RequestException, OSError, UnicodeError, ValueError) as exc:
+            raise SkillError("Could not safely import this GitHub skill: " + str(exc)[:200]) from exc
+        finally:
+            if staging.exists():
+                shutil.rmtree(staging, ignore_errors=True)
+        metadata, body = _read_skill(self._folder(destination_name))
+        return {
+            "name": metadata["name"], "description": metadata["description"],
+            "license": metadata.get("license", ""), "enabled": True,
+            "instruction_chars": len(body), "files": len(selected),
+        }
+
+    def activate(self, query: str, *, limit: int = 2) -> dict[str, Any]:
+        """Select enabled skills by lightweight lexical relevance and load their instructions."""
+        query = (query or "")[:4000]
+        words = set(re.findall(r"[a-z0-9\u00c0-\u02af\u0400-\u04ff]{2,}", query.lower()))
+        ranked = []
+        for item in self.list_skills():
+            if not item["enabled"]:
+                continue
+            searchable = (item["name"] + " " + item["description"]).lower()
+            terms = set(re.findall(r"[a-z0-9\u00c0-\u02af\u0400-\u04ff]{2,}", searchable))
+            terms.update(_SKILL_ALIASES.get(item["name"], set()))
+            score = len(words & terms)
+            if score:
+                ranked.append((score, item["name"]))
+        ranked.sort(key=lambda item: (-item[0], item[1]))
+        activated = []
+        for _, name in ranked[:max(1, min(limit, 3))]:
+            folder = self._folder(name)
+            metadata, body = _read_skill(folder)
+            if len(body) > _MAX_BODY_CONTEXT:
+                body = body[:_MAX_BODY_CONTEXT] + "\\n\\n[Skill instructions truncated to fit the model context.]"
+            references = []
+            ref_dir = folder / "references"
+            if ref_dir.is_dir() and not ref_dir.is_symlink():
+                candidates = []
+                for ref_file in ref_dir.glob("*.md"):
+                    if ref_file.is_file() and not ref_file.is_symlink():
+                        text = ref_file.read_text(encoding="utf-8", errors="replace")
+                        ref_terms = set(re.findall(r"[a-z0-9]{2,}", (ref_file.name + " " + text[:4000]).lower()))
+                        relevance = len(words & ref_terms)
+                        candidates.append((relevance, ref_file.name, text))
+                candidates.sort(key=lambda item: (-item[0], item[1]))
+                remaining = _MAX_REFERENCE_CONTEXT
+                for _, filename, text in candidates[:2]:
+                    if remaining <= 0:
+                        break
+                    excerpt = text[:remaining]
+                    references.append({"path": "references/" + filename, "content": excerpt})
+                    remaining -= len(excerpt)
+            activated.append({
+                "name": metadata["name"], "description": metadata["description"],
+                "instructions": body, "references": references,
+            })
+        return {"skills": activated}

@@ -1,0 +1,149 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from skills_manager import SkillError, SkillsManager
+
+
+def skill_text(name="demo", description="Create PDF documents and extract PDF text."):
+    return (
+        "---\n"
+        f"name: {name}\n"
+        f"description: {description}\n"
+        "license: MIT\n"
+        "---\n"
+        "# Demo instructions\n\nUse this workflow for PDF tasks.\n"
+    )
+
+
+class FakeResponse:
+    def __init__(self, *, payload=None, content=b"", status=200):
+        self._payload = payload
+        self.content = content
+        self.status_code = status
+
+    def json(self):
+        return self._payload
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError("HTTP error")
+
+
+class SkillsManagerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.manager = SkillsManager(Path(self.temp.name) / "skills")
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def write_skill(self, name="demo", content=None):
+        folder = self.manager.root / name
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "SKILL.md").write_text(content or skill_text(name), encoding="utf-8")
+        return folder
+
+    def test_lists_valid_skill_metadata_without_loading_body(self):
+        self.write_skill()
+        skills = self.manager.list_skills()
+        self.assertEqual(len(skills), 1)
+        self.assertEqual(skills[0]["name"], "demo")
+        self.assertIn("PDF", skills[0]["description"])
+        self.assertTrue(skills[0]["enabled"])
+
+    def test_rejects_invalid_name_and_directory_mismatch(self):
+        self.write_skill("demo", skill_text("other"))
+        self.assertEqual(self.manager.list_skills(), [])
+        with self.assertRaises(SkillError):
+            self.manager.set_enabled("../outside", False)
+
+    def test_rejects_missing_or_invalid_frontmatter(self):
+        self.write_skill(content="# Missing frontmatter")
+        self.assertEqual(self.manager.list_skills(), [])
+
+    def test_enable_disable_and_reactivate(self):
+        self.write_skill()
+        self.manager.set_enabled("demo", False)
+        self.assertFalse(self.manager.list_skills()[0]["enabled"])
+        self.assertEqual(self.manager.activate("create PDF")["skills"], [])
+        self.manager.set_enabled("demo", True)
+        active = self.manager.activate("create PDF")
+        self.assertEqual(active["skills"][0]["name"], "demo")
+        self.assertIn("Use this workflow", active["skills"][0]["instructions"])
+
+    def test_matches_common_azerbaijani_document_terms(self):
+        self.write_skill("pdf", skill_text("pdf", "Create and read PDF documents."))
+        active = self.manager.activate("sənəd yarat")
+        self.assertEqual(active["skills"][0]["name"], "pdf")
+
+    def test_github_import_fetches_skill_and_resources_but_never_runs_scripts(self):
+        body = skill_text()
+        reference = "# PDF reference\nUse pypdf for merging.\n"
+        script = "from pathlib import Path\nPath('SHOULD_NOT_EXIST').write_text('bad')\n"
+        tree = {
+            "tree": [
+                {"path": "skills/demo/SKILL.md", "type": "blob", "mode": "100644", "size": len(body.encode())},
+                {"path": "skills/demo/LICENSE.txt", "type": "blob", "mode": "100644", "size": len(license_text.encode())},
+                {"path": "skills/demo/references/REFERENCE.md", "type": "blob", "mode": "100644", "size": len(reference.encode())},
+                {"path": "skills/demo/scripts/run.py", "type": "blob", "mode": "100755", "size": len(script.encode())},
+                {"path": "skills/demo/link", "type": "blob", "mode": "120000", "size": 12},
+            ]
+        }
+        responses = [
+            FakeResponse(payload=tree),
+            FakeResponse(content=body.encode()),
+            FakeResponse(content=license_text.encode()),
+            FakeResponse(content=reference.encode()),
+            FakeResponse(content=script.encode()),
+        ]
+        with mock.patch("skills_manager.requests.get", side_effect=responses):
+            result = self.manager.import_github("anthropics/skills", "skills/demo", "main")
+        self.assertEqual(result["name"], "demo")
+        self.assertEqual(result["files"], 4)
+        imported = self.manager.root / "demo"
+        self.assertTrue((imported / "LICENSE.txt").is_file())
+        self.assertTrue((imported / "references/REFERENCE.md").is_file())
+        self.assertTrue((imported / "scripts/run.py").is_file())
+        self.assertFalse((imported / "SHOULD_NOT_EXIST").exists())
+        activated = self.manager.activate("create PDF")
+        self.assertEqual(activated["skills"][0]["references"][0]["path"], "references/REFERENCE.md")
+
+    def test_import_rejects_traversal_and_existing_skill(self):
+        with self.assertRaises(SkillError):
+            self.manager.import_github("anthropics/skills", "../outside")
+        self.write_skill()
+        with self.assertRaises(SkillError):
+            self.manager.import_github("anthropics/skills", "skills/demo")
+
+    def test_rejects_unsupported_frontmatter_fields(self):
+        invalid = skill_text().replace("license: MIT", "license: MIT\\nunknown-field: value")
+        self.write_skill(content=invalid)
+        self.assertEqual(self.manager.list_skills(), [])
+
+    def test_refuses_symlinked_skill_paths(self):
+        self.write_skill()
+        alias = self.manager.root / "alias"
+        alias.symlink_to(self.manager.root / "demo", target_is_directory=True)
+        with self.assertRaises(SkillError):
+            self.manager.remove("alias")
+
+    def test_import_rejects_skill_name_not_matching_directory(self):
+        body = skill_text("other")
+        tree = {"tree": [
+            {"path": "skills/demo/SKILL.md", "type": "blob", "mode": "100644", "size": len(body.encode())}
+        ]}
+        with mock.patch(
+            "skills_manager.requests.get",
+            side_effect=[FakeResponse(payload=tree), FakeResponse(content=body.encode())],
+        ):
+            with self.assertRaises(SkillError):
+                self.manager.import_github("anthropics/skills", "skills/demo")
+        self.assertFalse((self.manager.root / "demo").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

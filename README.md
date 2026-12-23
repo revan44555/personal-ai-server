@@ -124,3 +124,10 @@ See [Claude Code + GitHub MCP setup](docs/claude-code-github.md) and the root [C
 ## GPU and inference monitoring
 
 The authenticated Settings panel includes a monitoring view for all visible NVIDIA GPUs, VRAM use, utilization, temperature, system RAM/disk, llama.cpp prompt/generation throughput and request queue state. The gateway exposes authenticated `GET /monitoring` JSON and `GET /metrics` Prometheus text. llama-server is started with `--metrics`; no separate Prometheus server is required for the built-in view.
+
+
+## Agent Skills integration
+
+The Settings panel can import Agent Skills from public GitHub repositories. Enter `anthropics/skills` and a skill path such as `skills/pdf`, `skills/docx`, `skills/pptx`, or `skills/xlsx`. Installed skills can be enabled, disabled, and removed. The assistant automatically adds up to two keyword-relevant skills to the model context per request.
+
+This implements the open `SKILL.md` format and progressive disclosure; it does not run imported scripts. Skills provide workflow guidance, not new permissions or tools. PDF/Office binary parsing and document generation still require separate sandboxed tools. See [Agent Skills integration and API](docs/REFERENCE.md#agent-skills).

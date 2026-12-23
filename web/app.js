@@ -251,6 +251,88 @@ async function refreshMonitoring() {
   }
 }
 
+async function refreshSkills() {
+  const list = $("skill-list");
+  list.textContent = "";
+  const response = await fetch("/skills", {headers: headers()});
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.error || "Skills siyahısı yüklənmədi.");
+  const skills = payload.skills || [];
+  if (!skills.length) {
+    list.append(el("li", "", "Hələ Skill quraşdırılmayıb. GitHub-dan əlavə edin."));
+    return;
+  }
+  for (const skill of skills) {
+    const item = el("li", "skill-item");
+    const details = el("div", "skill-details");
+    details.append(el("strong", "", skill.name));
+    details.append(el("p", "", skill.description));
+    const meta = [skill.license, skill.instruction_chars + " simvol"].filter(Boolean).join(" · ");
+    if (meta) details.append(el("small", "", meta));
+    const controls = el("div", "skill-controls");
+    const toggleLabel = el("label", "check", "Aktiv");
+    const toggle = el("input");
+    toggle.type = "checkbox";
+    toggle.checked = skill.enabled;
+    toggle.addEventListener("change", async () => {
+      toggle.disabled = true;
+      try {
+        const result = await fetch("/skills/" + encodeURIComponent(skill.name), {
+          method: "PATCH", headers: headers(),
+          body: JSON.stringify({enabled: toggle.checked})
+        });
+        const data = await result.json().catch(() => ({}));
+        if (!result.ok) throw new Error(data.error || "Skill statusu dəyişmədi.");
+        $("skill-status").textContent = skill.name + (toggle.checked ? " aktivdir." : " deaktiv edildi.");
+      } catch (error) {
+        toggle.checked = !toggle.checked;
+        $("skill-status").textContent = error.message;
+      } finally { toggle.disabled = false; }
+    });
+    toggleLabel.prepend(toggle);
+    controls.append(toggleLabel, button("Sil", async () => {
+      if (!confirm(skill.name + " Skill silinsin?")) return;
+      const result = await fetch("/skills/" + encodeURIComponent(skill.name), {
+        method: "DELETE", headers: headers()
+      });
+      const data = await result.json().catch(() => ({}));
+      if (!result.ok) { $("skill-status").textContent = data.error || "Skill silinmədi."; return; }
+      await refreshSkills();
+    }));
+    item.append(details, controls);
+    list.append(item);
+  }
+}
+
+async function importSkill() {
+  const repo = $("skill-repo").value.trim();
+  const path = $("skill-path").value.trim();
+  const ref = $("skill-ref").value.trim() || "main";
+  if (!repo || !path) {
+    $("skill-status").textContent = "GitHub repository və skill qovluğunun yolunu daxil et.";
+    return;
+  }
+  const buttonNode = $("skill-import");
+  buttonNode.disabled = true;
+  buttonNode.textContent = "Yüklənir…";
+  $("skill-status").textContent = "GitHub Skill yoxlanılır və import edilir.";
+  try {
+    const response = await fetch("/skills/import", {
+      method: "POST", headers: headers(),
+      body: JSON.stringify({repo, path, ref})
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "Skill import edilə bilmədi.");
+    $("skill-status").textContent = payload.name + " quraşdırıldı (" + payload.files + " fayl).";
+    await refreshSkills();
+  } catch (error) {
+    $("skill-status").textContent = error.message;
+  } finally {
+    buttonNode.disabled = false;
+    buttonNode.textContent = "GitHub-dan quraşdır";
+  }
+}
+
 async function indexRagFiles() {
   const files = [...$("rag-files").files];
   if (!files.length) {
@@ -296,6 +378,7 @@ async function generate() {
       try {
         const apiHistory = history.slice(start).map(m => ({role: m.role, content: content(m)}));
         const rag = start === 0 ? await api.retrieveRagContext(history, controller.signal) : {context: "", count: 0};
+        const skills = start === 0 ? await api.retrieveSkillContext(history, controller.signal) : [];
         let finish = null;
         let toolRounds = 0;
         let toolCount = 0;
@@ -303,7 +386,7 @@ async function generate() {
           const result = await api.ask(apiHistory, chat.role, text => {
             reply.content += text;
             if (chat === current) { renderText(body, reply.content); toBottom(); }
-          }, controller.signal, rag.context);
+          }, controller.signal, rag.context, skills);
           finish = result.finish;
           const calls = result.toolCalls || [];
           if (!calls.length) break;
@@ -330,6 +413,7 @@ async function generate() {
         if (finish === "length") notes.push("uzunluq limitində kəsildi");
         if (toolCount) notes.push(toolCount + " alət icra edildi");
         if (rag.count) notes.push(rag.count + " bilik bazası mənbəyi");
+        if (skills.length) notes.push(skills.length + " Agent Skill aktivləşdirildi");
         if (start) notes.push("yer açmaq üçün köhnə mesajlar göndərilmədi");
         reply.note = notes.join(" · ");
         break;
@@ -398,6 +482,7 @@ $("input").addEventListener("keydown", e => {
 });
 $("attach").addEventListener("click", () => $("file").click());
 $("rag-add").addEventListener("click", indexRagFiles);
+$("skill-import").addEventListener("click", importSkill);
 $("monitor-refresh").addEventListener("click", refreshMonitoring);
 $("file").addEventListener("change", async e => { await addFiles([...e.target.files]); e.target.value = ""; });
 $("new-btn").addEventListener("click", () => { open_(current.messages.length ? newChat() : current); $("input").focus(); });
@@ -417,6 +502,7 @@ $("settings-btn").addEventListener("click", () => {
   $("tools").checked = settings.tools; $("rag").checked = settings.rag;
   $("settings").showModal();
   refreshRagDocuments().catch(error => { $("rag-status").textContent = error.message; });
+  refreshSkills().catch(error => { $("skill-status").textContent = error.message; });
   refreshMonitoring();
 });
 $("cancel-settings").addEventListener("click", () => $("settings").close());

@@ -17,6 +17,7 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, web
 from tool_executor import ToolExecutionError, execute_tool_call
 from rag_store import RAGError, RAGStore
 from monitoring import monitoring_snapshot
+from skills_manager import SkillError, SkillsManager
 
 _HOP_BY_HOP = {
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
@@ -103,6 +104,7 @@ def create_gateway_app(
     max_concurrent: int = 2,
     rag_db_path: str | None = None,
     rag_store: RAGStore | None = None,
+    skills_manager: SkillsManager | None = None,
 ) -> web.Application:
     """Build a same-origin reverse proxy that preserves streaming responses."""
     if not upstream_url.startswith("http://127.0.0.1:"):
@@ -121,6 +123,9 @@ def create_gateway_app(
         )
     )
     upstream = upstream_url.rstrip("/")
+    skills_manager = skills_manager or SkillsManager(
+        os.environ.get("SKILLS_DIR", str(Path(__file__).resolve().parents[1] / "data" / "skills"))
+    )
 
     async def session_context(app: web.Application):
         timeout = ClientTimeout(total=None, connect=10, sock_connect=10, sock_read=None)
@@ -141,14 +146,15 @@ def create_gateway_app(
             return await handler(request)
         is_api = request.path == "/v1" or request.path.startswith("/v1/")
         is_tool = request.path == "/tools/execute"
+        is_skills = request.path == "/skills" or request.path.startswith("/skills/")
         is_rag = (
             request.path in {"/rag/documents", "/rag/search"}
             or request.path.startswith("/rag/documents/")
         )
         is_monitoring = request.path in {"/metrics", "/monitoring"}
-        if not is_api and not is_tool and not is_rag and not is_monitoring and request.path not in {"/", "/index.html", "/sse.js", "/sse-module.js", "/app.js", "/api.js", "/style.css"}:
+        if not is_api and not is_tool and not is_rag and not is_monitoring and not is_skills and request.path not in {"/", "/index.html", "/sse.js", "/sse-module.js", "/app.js", "/api.js", "/style.css"}:
             raise web.HTTPNotFound()
-        if is_api or is_tool or is_rag or is_monitoring:
+        if is_api or is_tool or is_rag or is_monitoring or is_skills:
             supplied = request.headers.get("Authorization", "")
             expected = "Bearer " + api_key
             if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
@@ -170,6 +176,84 @@ def create_gateway_app(
         return await handler(request)
 
     async def proxy(request: web.Request) -> web.StreamResponse:
+        if request.path == "/skills":
+            if request.method != "GET":
+                raise web.HTTPMethodNotAllowed(request.method, ["GET"])
+            return web.json_response(
+                {"skills": skills_manager.list_skills()},
+                headers={"Cache-Control": "no-store"},
+            )
+
+        if request.path == "/skills/import":
+            if request.method != "POST":
+                raise web.HTTPMethodNotAllowed(request.method, ["POST"])
+            try:
+                payload = await request.json()
+            except (ValueError, web.HTTPException) as exc:
+                raise web.HTTPBadRequest(text='{"error":"invalid JSON body"}',
+                                          content_type="application/json") from exc
+            if (not isinstance(payload, dict)
+                    or set(payload) - {"repo", "path", "ref"}
+                    or not {"repo", "path"} <= set(payload)
+                    or not isinstance(payload["repo"], str)
+                    or not isinstance(payload["path"], str)
+                    or ("ref" in payload and not isinstance(payload["ref"], str))):
+                raise web.HTTPBadRequest(text='{"error":"expected string repo, path and optional ref"}',
+                                          content_type="application/json")
+            try:
+                result = await asyncio.to_thread(
+                    skills_manager.import_github, payload["repo"], payload["path"],
+                    payload.get("ref", "main"),
+                )
+            except SkillError as exc:
+                raise web.HTTPBadRequest(
+                    text=json.dumps({"error": str(exc)[:300]}),
+                    content_type="application/json",
+                    headers={"Cache-Control": "no-store"},
+                ) from exc
+            return web.json_response(result, status=201,
+                                     headers={"Cache-Control": "no-store"})
+
+        if request.path == "/skills/activate":
+            if request.method != "GET":
+                raise web.HTTPMethodNotAllowed(request.method, ["GET"])
+            result = await asyncio.to_thread(
+                skills_manager.activate, request.query.get("query", "")
+            )
+            return web.json_response(result, headers={"Cache-Control": "no-store"})
+
+        if request.path.startswith("/skills/"):
+            name = request.path.rsplit("/", 1)[-1]
+            if request.method == "PATCH":
+                try:
+                    payload = await request.json()
+                except (ValueError, web.HTTPException) as exc:
+                    raise web.HTTPBadRequest(text='{"error":"invalid JSON body"}',
+                                              content_type="application/json") from exc
+                if not isinstance(payload, dict) or set(payload) != {"enabled"} or not isinstance(payload["enabled"], bool):
+                    raise web.HTTPBadRequest(text='{"error":"expected boolean enabled"}',
+                                              content_type="application/json")
+                try:
+                    result = await asyncio.to_thread(
+                        skills_manager.set_enabled, name, payload["enabled"]
+                    )
+                except SkillError as exc:
+                    raise web.HTTPBadRequest(text=json.dumps({"error": str(exc)}),
+                                              content_type="application/json") from exc
+                return web.json_response(result, headers={"Cache-Control": "no-store"})
+            if request.method == "DELETE":
+                try:
+                    deleted = await asyncio.to_thread(skills_manager.remove, name)
+                except SkillError as exc:
+                    raise web.HTTPBadRequest(text=json.dumps({"error": str(exc)}),
+                                              content_type="application/json") from exc
+                if not deleted:
+                    raise web.HTTPNotFound(text='{"error":"skill not found"}',
+                                            content_type="application/json")
+                return web.json_response({"deleted": True},
+                                         headers={"Cache-Control": "no-store"})
+            raise web.HTTPMethodNotAllowed(request.method, ["PATCH", "DELETE"])
+
         if request.path == "/metrics":
             if request.method != "GET":
                 raise web.HTTPMethodNotAllowed(request.method, ["GET"])

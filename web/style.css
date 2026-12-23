@@ -49,3 +49,14 @@ input[type=password],input[type=number]{width:100%;background:var(--card);border
 .msg.user .body{white-space:pre-wrap}
 
 #monitor-output{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto;font-size:12px;background:var(--card);padding:10px;border-radius:10px}
+
+.hint{font-size:13px;color:var(--muted);margin:4px 0 10px}
+dialog input[type=text]{width:100%;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+#skill-list{list-style:none;padding:0;margin:8px 0}
+.skill-item{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0}
+.skill-details{min-width:0;flex:1}
+.skill-details p{font-size:13px;color:var(--muted);margin:4px 0;overflow-wrap:anywhere}
+.skill-details small{font-size:11px;color:var(--muted)}
+.skill-controls{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.skill-controls label{white-space:nowrap;margin:0}
+@media(max-width:460px){.skill-item{flex-direction:column}.skill-controls{flex-direction:row;align-items:center}}

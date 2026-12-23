@@ -2,3 +2,4 @@ requests>=2.31,<3
 huggingface_hub>=0.24,<1
 aiohttp>=3.10,<4
 fastembed>=0.8,<0.9
+PyYAML>=6,<7

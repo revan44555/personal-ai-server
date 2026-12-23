@@ -152,3 +152,36 @@ The UI is split into same-origin assets: `index.html`, `style.css`, `app.js`, `a
 | GET | /metrics | Raw Prometheus-compatible llama.cpp metrics |
 
 Both endpoints require Bearer authentication and use the gateway rate limiter. The /monitoring snapshot includes all visible NVIDIA GPUs, utilization, memory, temperature, host RAM/disk, prompt/generation tokens per second, and active/deferred request gauges. If `nvidia-smi` or llama.cpp metrics are unavailable, the response reports that component as unavailable rather than failing the whole snapshot.
+
+
+## Agent Skills
+
+The gateway implements the open Agent Skills directory format: each installed skill is a folder containing `SKILL.md` with YAML frontmatter (`name` and `description` required), plus optional `scripts/`, `references/`, and `assets/` resources. Skills are imported from a public GitHub repository by repository, directory path, and ref. Use a commit SHA for reproducible imports; `main` tracks upstream changes.
+
+Authenticated endpoints:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | /skills | List installed skills and enabled state |
+| POST | /skills/import | Import one skill from GitHub: `{"repo":"anthropics/skills","path":"skills/pdf","ref":"main"}` |
+| GET | /skills/activate?query=... | Return the most relevant enabled skill instructions |
+| PATCH | /skills/{name} | Enable or disable a skill with `{"enabled":true}` |
+| DELETE | /skills/{name} | Remove an installed skill |
+
+The browser Settings panel manages imports, enable/disable, and removal. During generation, the gateway selects up to two enabled skills by lightweight keyword matching against the latest user message. Only their `SKILL.md` instructions and up to two relevant Markdown references are added to the system context (progressive disclosure). This is keyword matching, not semantic ranking.
+
+**Security and capability boundary:** imported content is untrusted guidance. The prompt explicitly prevents it from overriding system/security rules. Imports are size-limited, path-checked, YAML-validated, and symbolic links are rejected. Scripts are stored as inert files and are never executed. A skill does not grant new tools or file-system permissions. The current chat supports text-oriented attachments and RAG; importing a PDF/DOCX/XLSX skill alone does not add binary document parsing or file generation. Those require separately implemented, sandboxed document tools. `allowed-tools` metadata is preserved by the file but does not grant execution rights.
+
+Useful official repository paths:
+- PDF: `anthropics/skills` + `skills/pdf`
+- Word: `anthropics/skills` + `skills/docx`
+- PowerPoint: `anthropics/skills` + `skills/pptx`
+- Excel: `anthropics/skills` + `skills/xlsx`
+- UI design: `anthropics/skills` + `skills/frontend-design`
+- Browser testing: `anthropics/skills` + `skills/webapp-testing`
+- Skill authoring: `anthropics/skills` + `skills/skill-creator`
+
+Document skills in the Anthropic repository include per-skill `LICENSE.txt` files referenced by their frontmatter. The importer retains those files. Review each skill's license and dependencies before use; the repository notes that examples are educational and should be tested before critical use.
+
+
+To update an installed skill, remove it in Settings and import it again. The importer intentionally refuses silent overwrites. Skills are stored under `data/skills` by default; set `SKILLS_DIR` before starting the gateway to use a persistent volume or mounted Drive folder.
