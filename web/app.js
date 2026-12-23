@@ -71,25 +71,120 @@ async function copy(text, b) {
 }
 
 /* Model output is untrusted: it only ever reaches the page through textContent. */
-function renderText(target, text) {
-  target.textContent = "";
-  text.split("```").forEach((part, i) => {
-    if (i % 2) {
-      const code = part.replace(/^[\w+#.-]*\n/, "").replace(/\n$/, "");
-      const pre = el("pre");
-      pre.append(el("code", "", code));
-      const b = button("Kodu kopyala", () => copy(code, b));
-      target.append(pre, b);
-    } else {
-      part.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).forEach(piece => {
-        if (/^`.+`$/.test(piece)) target.append(el("code", "", piece.slice(1, -1)));
-        else if (/^\*\*.+\*\*$/.test(piece)) target.append(el("strong", "", piece.slice(2, -2)));
-        else if (piece) target.append(piece);
-      });
+function appendInline(parent, text) {
+  const pattern = /(\*\*[^*]+\*\*|\*[^*\n]+\*|\x60[^\x60\n]+\x60|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g;
+  let cursor = 0;
+  for (const match of text.matchAll(pattern)) {
+    if (match.index > cursor) parent.append(document.createTextNode(text.slice(cursor, match.index)));
+    const token = match[0];
+    if (token.startsWith("**")) parent.append(el("strong", "", token.slice(2, -2)));
+    else if (token.startsWith("*")) parent.append(el("em", "", token.slice(1, -1)));
+    else if (token.startsWith("`")) parent.append(el("code", "", token.slice(1, -1)));
+    else {
+      const split = token.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+      if (split) {
+        try {
+          const url = new URL(split[2]);
+          if (url.protocol === "https:" || url.protocol === "http:") {
+            const link = el("a", "", split[1]);
+            link.href = url.href;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            parent.append(link);
+          } else parent.append(document.createTextNode(token));
+        } catch { parent.append(document.createTextNode(token)); }
+      }
     }
-  });
+    cursor = match.index + token.length;
+  }
+  if (cursor < text.length) parent.append(document.createTextNode(text.slice(cursor)));
 }
-
+function renderText(target, text) {
+  target.replaceChildren();
+  const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+    if (line.startsWith("```")) {
+      const language = line.slice(3).trim();
+      const codeLines = [];
+      i++;
+      while (i < lines.length && !lines[i].startsWith("```")) codeLines.push(lines[i++]);
+      if (i < lines.length) i++;
+      const code = codeLines.join("\n");
+      const pre = el("pre");
+      const codeNode = el("code", language ? "language-" + language.replace(/[^\w+-]/g, "") : "", code);
+      pre.append(codeNode);
+      const copyButton = button("Kodu kopyala", () => copy(code, copyButton));
+      target.append(pre, copyButton);
+      continue;
+    }
+    const heading = line.match(/^(#{1,6})\s+(.+)$/);
+    if (heading) {
+      const h = el("h" + heading[1].length);
+      appendInline(h, heading[2]);
+      target.append(h);
+      i++;
+      continue;
+    }
+    if (i + 1 < lines.length && line.includes("|") && /^\s*\|?\s*:?-{3,}/.test(lines[i + 1])) {
+      const table = el("table");
+      const rows = [line, ...lines.slice(i + 2).filter((row, offset) => {
+        if (!row.includes("|")) return false;
+        return true;
+      })];
+      const headerCells = line.split("|").map(cell => cell.trim()).filter((cell, index, all) => !(index === 0 && !cell) && !(index === all.length - 1 && !cell));
+      const thead = el("thead"), headRow = el("tr");
+      headerCells.forEach(cell => { const th = el("th"); appendInline(th, cell); headRow.append(th); });
+      thead.append(headRow); table.append(thead);
+      i += 2;
+      const tbody = el("tbody");
+      while (i < lines.length && lines[i].includes("|") && lines[i].trim()) {
+        const cells = lines[i].split("|").map(cell => cell.trim()).filter((cell, index, all) => !(index === 0 && !cell) && !(index === all.length - 1 && !cell));
+        const row = el("tr");
+        cells.forEach(cell => { const td = el("td"); appendInline(td, cell); row.append(td); });
+        tbody.append(row); i++;
+      }
+      table.append(tbody); target.append(table);
+      continue;
+    }
+    if (/^\s*>/.test(line)) {
+      const quote = el("blockquote");
+      while (i < lines.length && /^\s*>/.test(lines[i])) {
+        const p = el("p");
+        appendInline(p, lines[i++].replace(/^\s*>\s?/, ""));
+        quote.append(p);
+      }
+      target.append(quote);
+      continue;
+    }
+    if (/^\s*[-*+]\s+/.test(line) || /^\s*\d+[.)]\s+/.test(line)) {
+      const ordered = /^\s*\d+[.)]\s+/.test(line);
+      const list = el(ordered ? "ol" : "ul");
+      const matcher = ordered ? /^\s*\d+[.)]\s+/ : /^\s*[-*+]\s+/;
+      while (i < lines.length && matcher.test(lines[i])) {
+        const item = el("li");
+        appendInline(item, lines[i++].replace(matcher, ""));
+        list.append(item);
+      }
+      target.append(list);
+      continue;
+    }
+    const paragraph = [];
+    while (i < lines.length && lines[i].trim() &&
+      !/^\x60\x60\x60/.test(lines[i]) &&
+      !/^#{1,6}\s+/.test(lines[i]) &&
+      !/^\s*>/.test(lines[i]) &&
+      !/^\s*[-*+]\s+/.test(lines[i]) &&
+      !/^\s*\d+[.)]\s+/.test(lines[i])) {
+      paragraph.push(lines[i++].trim());
+    }
+    const p = el("p");
+    appendInline(p, paragraph.join(" "));
+    target.append(p);
+  }
+}
 /* What the model sees: the question followed by each file between clear markers. */
 function content(m) {
   const files = (m.files || []).map(f => `--- Fayl: ${f.name} ---\n${f.text}\n--- ${f.name} sonu ---`);
