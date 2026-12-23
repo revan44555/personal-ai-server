@@ -47,6 +47,24 @@ class SkillsManagerTests(unittest.TestCase):
         (folder / "SKILL.md").write_text(content or skill_text(name), encoding="utf-8")
         return folder
 
+    def test_private_root_uses_owner_only_permissions(self):
+        import os
+        import stat
+
+        private_root = Path(self.temp.name) / "private-skills"
+        private_root.mkdir()
+        os.chmod(private_root, 0o755)
+        manager = SkillsManager(private_root, private=True)
+        self.assertEqual(stat.S_IMODE(manager.root.stat().st_mode), 0o700)
+
+    def test_private_root_rejects_symlink(self):
+        target = Path(self.temp.name) / "target"
+        target.mkdir()
+        alias = Path(self.temp.name) / "private-alias"
+        alias.symlink_to(target, target_is_directory=True)
+        with self.assertRaises(SkillError):
+            SkillsManager(alias, private=True)
+
     def test_lists_valid_skill_metadata_without_loading_body(self):
         self.write_skill()
         skills = self.manager.list_skills()
