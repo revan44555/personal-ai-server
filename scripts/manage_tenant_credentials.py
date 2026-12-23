@@ -32,6 +32,10 @@ def main(argv: list[str] | None = None) -> int:
     usage.add_argument("--tenant", help="Optionally filter by tenant ID.")
     usage.add_argument("--since", help="First UTC date to include (YYYY-MM-DD).")
     usage.add_argument("--until", help="Last UTC date to include (YYYY-MM-DD).")
+    sub.add_parser(
+        "import-env",
+        help="Import existing TENANT_API_KEYS_JSON credentials without printing their API keys.",
+    )
     args = parser.parse_args(argv)
 
     hmac_key = os.environ.get("TENANT_CREDENTIAL_HMAC_KEY", "")
@@ -51,11 +55,31 @@ def main(argv: list[str] | None = None) -> int:
             print("Credential revoked.")
         elif args.command == "list":
             print(json.dumps(store.list_credentials(args.tenant), ensure_ascii=False, indent=2))
-        else:
+        elif args.command == "usage":
             print(json.dumps(
                 store.usage_summary(args.tenant, args.since, args.until),
                 ensure_ascii=False, indent=2,
             ))
+        else:
+            raw_map = os.environ.get("TENANT_API_KEYS_JSON", "")
+            try:
+                key_map = json.loads(raw_map)
+            except (TypeError, ValueError) as exc:
+                raise CredentialError("TENANT_API_KEYS_JSON must contain a valid JSON object.") from exc
+            if (not isinstance(key_map, dict) or not key_map
+                    or any(not isinstance(key, str) for key in key_map)
+                    or any(not isinstance(tenant, str) for tenant in key_map.values())
+                    or len(set(key_map.values())) != len(key_map)):
+                raise CredentialError("TENANT_API_KEYS_JSON must map bearer keys to unique tenant IDs.")
+            imported = [
+                store.import_credential(key, tenant)
+                for key, tenant in key_map.items()
+            ]
+            print(json.dumps({
+                "imported_count": sum(1 for item in imported if item["imported"]),
+                "already_present_count": sum(1 for item in imported if not item["imported"]),
+                "credentials": imported,
+            }, ensure_ascii=False, indent=2))
         return 0
     except CredentialError as exc:
         print(str(exc), file=sys.stderr)
