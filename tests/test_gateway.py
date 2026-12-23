@@ -297,7 +297,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 "/skills/import-zip", data=make_skill_archive("Alpha private workflow."),
                 headers=alpha_headers,
             )
-            self.assertEqual(alpha_import.status, 201)
+            self.assertEqual(alpha_import.status, 201, await alpha_import.text())
             beta_skills = await client.get("/skills", headers=beta_headers)
             self.assertEqual((await beta_skills.json())["skills"], [])
             beta_import = await client.post(
