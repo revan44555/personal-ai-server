@@ -1,0 +1,72 @@
+import os
+import stat
+import tempfile
+import unittest
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from tenant_credentials import CredentialError, TenantCredentialStore
+
+
+class TenantCredentialStoreTests(unittest.TestCase):
+    def test_created_token_is_not_stored_and_authenticates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "credentials.sqlite3"
+            store = TenantCredentialStore(path, "hmac-secret-that-is-at-least-32-characters")
+            try:
+                created = store.create("tenant_alpha", "laptop")
+                self.assertGreaterEqual(len(created["api_key"]), 32)
+                self.assertEqual(store.authenticate("Bearer " + created["api_key"]), "tenant_alpha")
+                self.assertIsNone(store.authenticate("Bearer " + created["api_key"] + "x"))
+                rows = store._db.execute(
+                    "SELECT token_digest FROM tenant_credentials"
+                ).fetchall()
+                self.assertEqual(len(rows), 1)
+                self.assertNotIn(created["api_key"], rows[0][0])
+                self.assertEqual(len(rows[0][0]), 64)
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            finally:
+                store.close()
+
+    def test_credentials_persist_across_store_restarts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "credentials.sqlite3"
+            first = TenantCredentialStore(path, "hmac-secret-that-is-at-least-32-characters")
+            created = first.create("tenant_beta")
+            first.close()
+            second = TenantCredentialStore(path, "hmac-secret-that-is-at-least-32-characters")
+            try:
+                self.assertEqual(second.authenticate("Bearer " + created["api_key"]), "tenant_beta")
+            finally:
+                second.close()
+
+    def test_revoked_credentials_stop_authenticating(self):
+        store = TenantCredentialStore(":memory:", "hmac-secret-that-is-at-least-32-characters")
+        try:
+            created = store.create("tenant_gamma")
+            header = "Bearer " + created["api_key"]
+            self.assertEqual(store.authenticate(header), "tenant_gamma")
+            self.assertTrue(store.revoke(created["credential_id"]))
+            self.assertIsNone(store.authenticate(header))
+            self.assertFalse(store.revoke(created["credential_id"]))
+            listed = store.list_credentials()
+            self.assertFalse(listed[0]["active"])
+            self.assertIsNotNone(listed[0]["revoked_at"])
+        finally:
+            store.close()
+
+    def test_invalid_tenant_ids_and_labels_are_rejected(self):
+        store = TenantCredentialStore(":memory:", "hmac-secret-that-is-at-least-32-characters")
+        try:
+            for tenant in ("legacy", "../other", "contains spaces", ""):
+                with self.subTest(tenant=tenant), self.assertRaises(CredentialError):
+                    store.create(tenant)
+            with self.assertRaises(CredentialError):
+                store.create("tenant_ok", "x" * 81)
+        finally:
+            store.close()
+
+    def test_hmac_key_must_be_long(self):
+        with self.assertRaises(CredentialError):
+            TenantCredentialStore(":memory:", "short")
