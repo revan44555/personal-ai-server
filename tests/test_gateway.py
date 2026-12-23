@@ -46,11 +46,13 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             body = await request.read()
             return web.Response(body=body, content_type="application/octet-stream")
 
+        self.release_stream = asyncio.Event()
+
         async def stream(request):
             response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
             await response.prepare(request)
             await response.write(b"first")
-            await asyncio.sleep(0.08)
+            await self.release_stream.wait()
             await response.write(b"second")
             await response.write_eof()
             return response
@@ -110,8 +112,11 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_stream_is_forwarded_in_chunks(self):
         response = await self.gateway.get("/v1/stream", headers={"Authorization": "Bearer test-secret"})
-        first = await asyncio.wait_for(response.content.read(5), timeout=0.05)
-        self.assertEqual(first, b"first")
+        try:
+            first = await asyncio.wait_for(response.content.read(5), timeout=0.5)
+            self.assertEqual(first, b"first")
+        finally:
+            self.release_stream.set()
         rest = await response.read()
         self.assertEqual(rest, b"second")
 
