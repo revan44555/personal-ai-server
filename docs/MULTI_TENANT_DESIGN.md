@@ -31,7 +31,9 @@ CREATE INDEX idx_documents_tenant_sha
 
 **Implemented:** schema migration version 1 is recorded in `schema_migrations`; startup applies the tenant column and tenant-scoped indexes in a transaction, and refuses databases with a newer unknown schema version.
 
-**Still not implemented:** automatic pre-migration backup, maintenance-mode migration command, or automatic rollback. Operators must run and verify backups before schema changes.
+**Implemented:** before applying the first tenant migration to a pre-existing RAG database, startup creates a verified online backup alongside the database using a `.pre-tenant-migration-*.sqlite3` suffix. Migration itself is transactional and versioned.
+
+**Still not implemented:** maintenance-mode migration command or automatic rollback. Operators should still create and verify an independent backup before schema changes.
 
 ## 3. Mandatory store API changes
 
