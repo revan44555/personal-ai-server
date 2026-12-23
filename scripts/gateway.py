@@ -18,7 +18,7 @@ from typing import Any
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 from tool_executor import ToolExecutionError, execute_tool_call
 from rag_store import RAGError, RAGStore
-from document_parser import DocumentParseError, extract_document_text
+from document_parser import DocumentParseError, extract_document_text, extract_zip_documents
 from monitoring import monitoring_snapshot
 from skills_manager import SkillError, SkillsManager
 
@@ -364,12 +364,35 @@ def create_gateway_app(
             try:
                 if "content_base64" in payload:
                     encoded = payload["content_base64"]
-                    if len(encoded) > 350_000:
-                        raise DocumentParseError("Encoded file exceeds the upload limit.")
+                    if len(encoded) > 1_400_000:
+                        raise DocumentParseError("Encoded upload exceeds the size limit.")
                     try:
                         raw = base64.b64decode(encoded, validate=True)
                     except (ValueError, binascii.Error) as exc:
                         raise DocumentParseError("File content is not valid base64.") from exc
+                    if Path(payload["name"]).suffix.lower() == ".zip":
+                        members = await asyncio.to_thread(
+                            extract_zip_documents, payload["name"], raw
+                        )
+                        extracted_members = []
+                        for member_name, member_data in members:
+                            member_text = await asyncio.to_thread(
+                                extract_document_text, member_name, member_data
+                            )
+                            extracted_members.append((member_name, member_text))
+                        results = []
+                        archive_label = Path(payload["name"]).name
+                        for member_name, member_text in extracted_members:
+                            results.append(await asyncio.to_thread(
+                                rag_store.add_document,
+                                f"{archive_label}/{member_name}",
+                                member_text,
+                            ))
+                        return web.json_response(
+                            {"archive": archive_label, "indexed": len(results),
+                             "documents": results},
+                            status=201, headers={"Cache-Control": "no-store"},
+                        )
                     extracted = await asyncio.to_thread(
                         extract_document_text, payload["name"], raw
                     )
