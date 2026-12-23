@@ -108,7 +108,7 @@ The chat UI can optionally retrieve from a local knowledge base. In Settings, ad
 
 ## Daha fazlası
 
-- [Teknik ayrıntılar](docs/REFERENCE.md) · [CUDA derlemesi](docs/kaggle-cuda-build.md) · [Google Drive önbelleği](docs/google-drive-cache-setup.md)
+- [Teknik ayrıntılar](docs/REFERENCE.md) · [Güvenlik modeli ve dağıtım sınırları](SECURITY.md) · [CUDA derlemesi](docs/kaggle-cuda-build.md) · [Google Drive önbelleği](docs/google-drive-cache-setup.md)
 - Testler: `pip install -r requirements.txt && python -m unittest discover -s tests -v`
 - Lisans: MIT
 
