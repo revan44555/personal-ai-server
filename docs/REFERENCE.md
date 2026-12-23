@@ -212,6 +212,12 @@ Create a tenant credential:
 
 The command displays the generated `api_key` once. Store it in the client's secret manager; the registry stores only a keyed HMAC-SHA256 digest. The `credential_id` is used for administrative operations.
 
+To migrate an existing static map without changing client keys, configure `TENANT_API_KEYS_JSON`, `TENANT_CREDENTIAL_DB_PATH`, and `TENANT_CREDENTIAL_HMAC_KEY` in the local administration environment, then run:
+
+    python scripts/manage_tenant_credentials.py import-env
+
+This imports the existing keys as HMAC digests and prints credential IDs only; repeating the command is safe. After verifying the import, remove `TENANT_API_KEYS_JSON` from the gateway deployment and configure registry mode. Do not enable the static map and registry simultaneously.
+
 List credentials without exposing API keys:
 
     python scripts/manage_tenant_credentials.py list
