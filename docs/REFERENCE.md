@@ -226,7 +226,7 @@ View daily request counts recorded by the gateway:
     python scripts/manage_tenant_credentials.py usage
     python scripts/manage_tenant_credentials.py usage --tenant alpha --since 2026-12-01 --until 2026-12-31
 
-Registry mode counts requests admitted by authentication and rate limiting, grouped by UTC day and service category (inference, tools, RAG, Skills, monitoring). These are request counts, not prompt/completion token counts or billing data.
+Registry mode counts requests admitted by authentication and rate limiting, grouped by UTC day and service category (inference, tools, RAG, Skills, monitoring). Records older than 365 days are pruned as new requests are recorded. These are request counts, not prompt/completion token counts or billing data.
 
 The management utility must run on the host with filesystem access to the registry and the HMAC key. It is not an HTTP endpoint. The registry database, WAL/SHM sidecars, and HMAC key are sensitive; protect backups and use persistent storage. A Kaggle session's local working directory is ephemeral unless saved and restored deliberately. Losing or changing the HMAC key invalidates all existing credentials.
 
