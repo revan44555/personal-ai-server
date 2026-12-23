@@ -34,7 +34,7 @@ Implemented store methods accept a trusted `tenant_id` keyword (defaulting to `l
 
 ## 4. Skills, uploads, and other state
 
-- **Implemented:** Skills list, activation, enable/disable, import, recommended install, export, and delete operate on a server-derived tenant-specific directory in tenant mode.
+- **Implemented:** Skills list, activation, enable/disable, import, recommended install, export, and delete operate on a server-derived tenant-specific directory in tenant mode. Tenant Skills roots are owner-only (mode 0700), and symbolic-link roots are rejected.
 - **Implemented:** document uploads, including ZIP members, are indexed using the authenticated tenant identity.
 - **Not implemented:** server-side conversation history, tenant-scoped audit records, background jobs, or any future shared cache policy. Review each new server-side state feature before exposing it to tenant mode.
 
