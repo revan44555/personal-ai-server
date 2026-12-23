@@ -560,6 +560,8 @@ async function indexRagFiles() {
     $("rag-status").textContent = succeeded + "/" + files.length + " fayl indeksləndi. " + outcomes.join(" · ");
     $("rag-files").value = "";
     await refreshRagDocuments();
+  } catch (error) {
+    $("rag-status").textContent += " · Siyahı yenilənmədi: " + (error.message || "şəbəkə xətası");
   } finally {
     $("rag-add").disabled = false;
   }
