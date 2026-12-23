@@ -557,10 +557,20 @@ async function importSkillsZip() {
   finally { node.disabled = false; node.value = ""; }
 }
 
+function bytesToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const step = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += step) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + step));
+  }
+  return btoa(binary);
+}
+
 async function indexRagFiles() {
   const files = [...$("rag-files").files];
   if (!files.length) {
-    $("rag-status").textContent = "Əvvəlcə .txt, .md və ya .csv faylı seç.";
+    $("rag-status").textContent = "Əvvəlcə dəstəklənən sənəd seç (.txt, .md, .csv, .pdf, .docx, .xlsx).";
     return;
   }
   $("rag-add").disabled = true;
@@ -570,10 +580,10 @@ async function indexRagFiles() {
     for (const file of files) {
       try {
         if (file.size > 250_000) throw new Error("250 KB limitini keçir.");
-        const text = await file.text();
+        const content_base64 = bytesToBase64(await file.arrayBuffer());
         const response = await fetch("/rag/documents", {
           method: "POST", headers: headers(),
-          body: JSON.stringify({name: file.name, text})
+          body: JSON.stringify({name: file.name, content_base64})
         });
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(payload.error || "HTTP " + response.status);
