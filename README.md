@@ -129,6 +129,6 @@ The authenticated Settings panel includes a monitoring view for all visible NVID
 
 ## Agent Skills integration
 
-The Settings panel can import Agent Skills from public GitHub repositories. Enter `anthropics/skills` and a skill path such as `skills/pdf`, `skills/docx`, `skills/pptx`, or `skills/xlsx`. Installed skills can be enabled, disabled, and removed. The assistant automatically adds up to two keyword-relevant skills to the model context per request.
+The Settings panel can import Agent Skills from public GitHub repositories. Enter `anthropics/skills` and a skill path such as `skills/pdf`, `skills/docx`, `skills/pptx`, or `skills/xlsx`. Installed skills can be enabled, disabled, and removed. The assistant automatically adds up to two relevant skills to the model context per request using weighted name, description, and multilingual alias matching; skill-name matches receive the strongest weight. This remains lexical matching, not semantic embedding search.
 
 This implements the open `SKILL.md` format and progressive disclosure; it does not run imported scripts. Skills provide workflow guidance, not new permissions or tools. PDF/Office binary parsing and document generation still require separate sandboxed tools. See [Agent Skills integration and API](docs/REFERENCE.md#agent-skills).
