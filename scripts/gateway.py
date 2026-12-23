@@ -584,6 +584,12 @@ def create_gateway_app(
             body = await request.read() if request.can_read_body else None
             target = upstream + request.rel_url.raw_path_qs
             headers = _filtered_headers(request.headers, request=True)
+            if tenant_api_keys is not None and (
+                request.path == "/v1" or request.path.startswith("/v1/")
+            ):
+                # The tenant credential authenticates at the gateway boundary.
+                # Forward only the server's upstream credential to llama-server.
+                headers["Authorization"] = "Bearer " + api_key
             session: ClientSession = request.app["upstream_session"]
             async with session.request(
                 request.method, target, headers=headers, data=body,
