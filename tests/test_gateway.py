@@ -286,8 +286,8 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             def make_skill_archive(instructions):
                 archive = io.BytesIO()
                 skill = (
-                    "---\\nname: demo\\ndescription: Tenant demo skill\\nlicense: MIT\\n---\\n"
-                    "# Instructions\\n\\n" + instructions
+                    "---\nname: demo\ndescription: Tenant demo skill\nlicense: MIT\n---\n"
+                    "# Instructions\n\n" + instructions
                 )
                 with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as bundle:
                     bundle.writestr("demo/SKILL.md", skill)
