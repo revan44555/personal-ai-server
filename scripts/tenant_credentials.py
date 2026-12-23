@@ -9,6 +9,7 @@ import secrets
 import sqlite3
 import stat
 import threading
+from datetime import date, datetime, timedelta, timezone
 import uuid
 from pathlib import Path
 from typing import Any
@@ -65,6 +66,20 @@ class TenantCredentialStore:
         self._db.execute(
             "CREATE INDEX IF NOT EXISTS idx_tenant_credentials_active "
             "ON tenant_credentials(token_digest) WHERE revoked_at IS NULL"
+        )
+        self._db.execute(
+            """CREATE TABLE IF NOT EXISTS tenant_usage_daily (
+                usage_date TEXT NOT NULL,
+                tenant_id TEXT NOT NULL,
+                category TEXT NOT NULL,
+                request_count INTEGER NOT NULL DEFAULT 0,
+                last_request_at TEXT NOT NULL,
+                PRIMARY KEY (usage_date, tenant_id, category)
+            )"""
+        )
+        self._db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_tenant_usage_tenant_date "
+            "ON tenant_usage_daily(tenant_id, usage_date)"
         )
         self._db.commit()
         if self.path != ":memory:":
@@ -156,6 +171,74 @@ class TenantCredentialStore:
         return [
             {"credential_id": row[0], "tenant_id": row[1], "label": row[2],
              "created_at": row[3], "revoked_at": row[4], "active": row[4] is None}
+            for row in rows
+        ]
+
+    def record_usage(self, tenant_id: str, category: str) -> None:
+        self._validate_tenant(tenant_id)
+        if category not in {"inference", "tools", "rag", "skills", "monitoring"}:
+            raise CredentialError("Usage category is invalid.")
+        now = datetime.now(timezone.utc)
+        day = now.date().isoformat()
+        timestamp = now.isoformat(timespec="seconds")
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                self._db.execute(
+                    """INSERT INTO tenant_usage_daily
+                       (usage_date, tenant_id, category, request_count, last_request_at)
+                       VALUES (?, ?, ?, 1, ?)
+                       ON CONFLICT(usage_date, tenant_id, category) DO UPDATE SET
+                       request_count=request_count + 1,
+                       last_request_at=excluded.last_request_at""",
+                    (day, tenant_id, category, timestamp),
+                )
+                self._db.commit()
+            except Exception:
+                self._db.rollback()
+                raise
+
+    def usage_summary(
+        self,
+        tenant_id: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+    ) -> list[dict[str, Any]]:
+        if tenant_id is not None:
+            self._validate_tenant(tenant_id)
+        for value in (since, until):
+            if value is not None:
+                try:
+                    parsed = date.fromisoformat(value)
+                except (TypeError, ValueError) as exc:
+                    raise CredentialError("Usage dates must use YYYY-MM-DD format.") from exc
+                if parsed.isoformat() != value:
+                    raise CredentialError("Usage dates must use YYYY-MM-DD format.")
+        if since and until and since > until:
+            raise CredentialError("Usage start date cannot be after end date.")
+        clauses: list[str] = []
+        params: list[str] = []
+        if tenant_id is not None:
+            clauses.append("tenant_id=?")
+            params.append(tenant_id)
+        if since is not None:
+            clauses.append("usage_date>=?")
+            params.append(since)
+        if until is not None:
+            clauses.append("usage_date<=?")
+            params.append(until)
+        query = (
+            "SELECT usage_date, tenant_id, category, request_count, last_request_at "
+            "FROM tenant_usage_daily"
+        )
+        if clauses:
+            query += " WHERE " + " AND ".join(clauses)
+        query += " ORDER BY usage_date, tenant_id, category"
+        with self._lock:
+            rows = self._db.execute(query, tuple(params)).fetchall()
+        return [
+            {"date": row[0], "tenant_id": row[1], "category": row[2],
+             "request_count": int(row[3]), "last_request_at": row[4]}
             for row in rows
         ]
 
