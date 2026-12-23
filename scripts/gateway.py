@@ -220,10 +220,15 @@ def create_gateway_app(
 
     async def proxy(request: web.Request) -> web.StreamResponse:
         tenant_id = request.get("tenant_id", "legacy")
-        active_skills_manager = (
-            SkillsManager(skills_manager.root / "tenants" / tenant_id)
-            if tenant_api_keys is not None else skills_manager
-        )
+        if tenant_api_keys is not None:
+            tenant_skills_root = skills_manager.root / "tenants"
+            if tenant_skills_root.is_symlink():
+                raise web.HTTPInternalServerError(text="Tenant Skills storage path is unsafe.")
+            active_skills_manager = SkillsManager(
+                tenant_skills_root / tenant_id, private=True,
+            )
+        else:
+            active_skills_manager = skills_manager
         if request.path == "/skills":
             if request.method != "GET":
                 raise web.HTTPMethodNotAllowed(request.method, ["GET"])
