@@ -8,6 +8,7 @@ import hmac
 import ipaddress
 import json
 import os
+import re
 import threading
 from pathlib import Path
 import time
@@ -120,7 +121,7 @@ def create_gateway_app(
     if tenant_api_keys is not None:
         if (not isinstance(tenant_api_keys, dict) or not tenant_api_keys
                 or any(not isinstance(key, str) or not key.strip() for key in tenant_api_keys)
-                or any(not isinstance(tenant, str) or not __import__("re").fullmatch(r"[A-Za-z0-9_-]{1,64}", tenant)
+                or any(not isinstance(tenant, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", tenant)
                        for tenant in tenant_api_keys.values())
                 or len(set(tenant_api_keys.values())) != len(tenant_api_keys)):
             raise ValueError("Tenant API keys must map unique valid tenant IDs to non-empty keys.")
@@ -211,7 +212,7 @@ def create_gateway_app(
     async def proxy(request: web.Request) -> web.StreamResponse:
         tenant_id = request.get("tenant_id", "legacy")
         active_skills_manager = (
-            SkillsManager(active_skills_manager.root / "tenants" / tenant_id)
+            SkillsManager(skills_manager.root / "tenants" / tenant_id)
             if tenant_api_keys is not None else skills_manager
         )
         if request.path == "/skills":
