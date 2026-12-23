@@ -36,6 +36,10 @@ def main(argv: list[str] | None = None) -> int:
         "import-env",
         help="Import existing TENANT_API_KEYS_JSON credentials without printing their API keys.",
     )
+    audit = sub.add_parser("audit", help="Show recent tenant request outcome events.")
+    audit.add_argument("--tenant", help="Optionally filter by tenant ID.")
+    audit.add_argument("--since", help="First UTC date to include (YYYY-MM-DD).")
+    audit.add_argument("--limit", type=int, default=200, help="Maximum rows (1-1000).")
     args = parser.parse_args(argv)
 
     hmac_key = os.environ.get("TENANT_CREDENTIAL_HMAC_KEY", "")
@@ -58,6 +62,11 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "usage":
             print(json.dumps(
                 store.usage_summary(args.tenant, args.since, args.until),
+                ensure_ascii=False, indent=2,
+            ))
+        elif args.command == "audit":
+            print(json.dumps(
+                store.list_audit_events(args.tenant, args.since, args.limit),
                 ensure_ascii=False, indent=2,
             ))
         else:
