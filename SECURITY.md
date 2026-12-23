@@ -22,7 +22,7 @@ Do not describe the service as a fully managed production multi-tenant platform.
 
 | Area | Current protection | Remaining limitation |
 | --- | --- | --- |
-| Gateway | Bearer-key check, request-size cap, concurrency cap, persistent SQLite rate limit; optional HMAC-backed tenant credential registry with local create/list/revoke CLI | No remote identity provider, remote admin API, or tenant-wide inference/tool usage accounting |
+| Gateway | Bearer-key check, request-size cap, concurrency cap, persistent SQLite rate limit; optional HMAC-backed tenant credential registry with local create/list/revoke CLI | No remote identity provider, remote admin API, or token-level inference/tool usage accounting |
 | RAG | SQLite storage, bounded document sizes, file permissions, hybrid retrieval; tenant-scoped list/add/search/delete in tenant mode | Legacy default mode is shared; retrieved text can still influence model output despite prompt separation |
 | Imported Skills | ZIP path/size/ratio checks; scripts are inert; tenant-specific directories with owner-only permissions in tenant mode | Legacy default mode is shared; Skill content is untrusted reference material, not a sandboxed workflow |
 | Document parsing | PDF/DOCX/XLSX input and archive limits | Parser libraries run in the application process; no OS sandbox or resource cgroup |
@@ -47,8 +47,8 @@ Before exposing the gateway beyond a private test environment:
 The following controls are still required before treating this as a complete multi-tenant product:
 
 - Add an external identity provider or authenticated remote administrative interface if credential lifecycle must be managed without direct server filesystem access; define a safe HMAC-key rotation and credential migration procedure.
-- Add tenant-scoped usage accounting and quotas for inference and tool execution; currently these services are shared.
-- Define tenant-aware monitoring and audit logs without exposing other tenants' activity.
+- Add token-based inference/tool budgets. Daily request counts and aggregate request-rate limits exist, but they do not measure token consumption.
+- Add tenant-aware telemetry and detailed audit events. Global monitoring endpoints are currently blocked in tenant mode rather than exposing shared metrics.
 - Define retention, export, deletion, backup isolation, and scheduled disaster-recovery exercises. The repository now includes a SQLite online-backup/verified-restore utility, but operators must still schedule and test backups on their own persistent storage.
 - Add tenant scoping to any future server-side conversation history, caches, and background jobs before enabling those features.
 - Perform deployment-level security review and integration tests with two independent credentials and persistent storage.
@@ -58,16 +58,3 @@ Until those controls exist, use tenant mode only where its documented RAG and Sk
 ## Reporting a vulnerability
 
 Do not publish credentials, personal documents, or exploit details in a public issue. Contact the repository maintainer privately with a concise impact description and reproducible steps that avoid exposing real user data.
-
-
-## Tenant-mode implementation status
-
-The gateway now supports an opt-in tenant credential map through the `tenant_api_keys` argument or the `TENANT_API_KEYS_JSON` deployment environment variable. The value is a JSON object mapping each bearer key (at least 32 characters) to one unique tenant ID, for example:
-
-```json
-{"<secret-key-for-alpha>":"alpha","<secret-key-for-beta>":"beta"}
-```
-
-Keep this JSON in a deployment secret manager; never commit it or print it in logs. When configured, the legacy shared Bearer key is not accepted for protected routes. Each authenticated request receives its tenant identity from the matched credential; caller-supplied tenant IDs are not trusted. RAG documents, retrieval, deletion, Skills directories, and rate-limit buckets are tenant-scoped. Existing RAG rows are migrated as `legacy` and are not visible to newly configured tenant IDs.
-
-This is an opt-in single-process credential map, not a complete user-management system: there is no self-service account lifecycle, persistent key registry, administrative revocation API, audit console, or tenant-scoped conversation history. The global monitoring endpoints and inference upstream remain shared. Review these constraints before production use with mutually untrusted tenants.
