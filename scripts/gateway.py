@@ -225,6 +225,12 @@ def create_gateway_app(
                     content_type="application/json",
                     headers={"Cache-Control": "no-store"},
                 )
+            if tenant_mode and is_monitoring:
+                raise web.HTTPForbidden(
+                    text='{"error":"global monitoring is unavailable in tenant mode"}',
+                    content_type="application/json",
+                    headers={"Cache-Control": "no-store"},
+                )
             request["tenant_id"] = tenant_id
             client_key = tenant_id + ":" + _client_identity(request)
             rate_keys = (["tenant:" + tenant_id] if tenant_mode else []) + [client_key]
