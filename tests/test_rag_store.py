@@ -153,7 +153,7 @@ class RAGStoreTests(unittest.TestCase):
             tenant_id="alpha",
         )
         beta = self.store.add_document(
-            "beta-only.txt", "Beta tenant private project note.",
+            "beta-only.txt", "Alpha tenant private project note.",
             tenant_id="beta",
         )
         self.assertNotEqual(alpha["document_id"], beta["document_id"])
