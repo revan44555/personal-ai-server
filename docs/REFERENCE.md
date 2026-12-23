@@ -191,7 +191,7 @@ To update an installed skill, remove it in Settings and import it again. The imp
 
 ## Optional tenant credentials
 
-For deployments requiring isolated RAG and Skills data, set `TENANT_API_KEYS_JSON` in the notebook/runtime secret environment before the gateway starts. Its value must be a JSON object mapping one high-entropy bearer key to each unique tenant ID:
+For deployments requiring isolated RAG and Skills data, set `TENANT_API_KEYS_JSON` in the notebook/runtime secret environment before the gateway starts. Its value must be a JSON object mapping one bearer key (at least 32 characters) to each unique tenant ID:
 
     {"<secret-key-for-alpha>":"alpha","<secret-key-for-beta>":"beta"}
 
