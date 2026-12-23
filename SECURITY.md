@@ -60,7 +60,7 @@ Do not publish credentials, personal documents, or exploit details in a public i
 
 ## Tenant-mode implementation status
 
-The gateway now supports an opt-in tenant credential map through the `tenant_api_keys` argument or the `TENANT_API_KEYS_JSON` deployment environment variable. The value is a JSON object mapping each high-entropy bearer key to one unique tenant ID, for example:
+The gateway now supports an opt-in tenant credential map through the `tenant_api_keys` argument or the `TENANT_API_KEYS_JSON` deployment environment variable. The value is a JSON object mapping each bearer key (at least 32 characters) to one unique tenant ID, for example:
 
 ```json
 {"<secret-key-for-alpha>":"alpha","<secret-key-for-beta>":"beta"}
