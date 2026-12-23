@@ -51,6 +51,17 @@ test("handles split UTF-8 characters, CRLF, and multiline data", async () => {
   assert.deepEqual(text, ["salam ə"]);
 });
 
+test("handles SSE events separated by lone CR line endings", async () => {
+  const text = [];
+  const finish = await consumeSSEStream(streamFrom([
+    'data: {"choices":[{"delta":{"content":"one"}}]}\r',
+    '\rdata: {"choices":[{"delta":{"content":" two"},"finish_reason":"stop"}]}\r\r',
+    'data: [DONE]\r\r'
+  ]), value => text.push(value));
+  assert.deepEqual(text, ["one", " two"]);
+  assert.equal(finish, "stop");
+});
+
 test("surfaces server error events", async () => {
   await assert.rejects(
     consumeSSEStream(streamFrom(['data: {"error":{"message":"bad request"}}']), () => {}),

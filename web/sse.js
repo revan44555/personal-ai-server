@@ -26,7 +26,11 @@ async function consumeSSEStream(stream, onText, onToolCall = () => {}) {
   }
 
   function consumeLines(final = false) {
-    const lines = buffer.split(/\r?\n/);
+    // SSE permits CRLF, LF, and CR line endings. Keep a trailing CR buffered
+    // until the next chunk so a CRLF split across chunks remains one delimiter.
+    let normalized = buffer.replace(/\r\n/g, "\n");
+    normalized = final ? normalized.replace(/\r/g, "\n") : normalized.replace(/\r(?!$)/g, "\n");
+    const lines = normalized.split("\n");
     buffer = final ? "" : lines.pop();
     for (const line of lines) {
       if (line === "") dispatch();

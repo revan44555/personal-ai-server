@@ -61,7 +61,9 @@ async function ask(history, role, onText, signal, ragContext = "", skillContext 
   const finish = await window.consumeSSEStream(res.body, onText, part => {
     const index = Number.isInteger(part.index) ? part.index : fragments.size;
     const call = fragments.get(index) || {id: "", type: "function", function: {name: "", arguments: ""}};
-    if (part.id) call.id += part.id;
+    // OpenAI-compatible streams send the call ID on the first fragment.
+    // Assign once; appending repeated IDs would corrupt the tool_call_id.
+    if (part.id && !call.id) call.id = part.id;
     if (part.type) call.type = part.type;
     if (part.function?.name) call.function.name += part.function.name;
     if (part.function?.arguments) call.function.arguments += part.function.arguments;

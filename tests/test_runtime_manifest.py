@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from runtime_manifest import sign_runtime_manifest, verify_runtime_manifest
+from runtime_manifest import _atomic_write, sign_runtime_manifest, verify_runtime_manifest
 
 
 class RuntimeManifestTests(unittest.TestCase):
@@ -23,6 +23,13 @@ class RuntimeManifestTests(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_atomic_write_replaces_file_without_predictable_temp_path(self):
+        target = self.root / "build-info.json"
+        target.write_bytes(b"old")
+        _atomic_write(target, b"new payload")
+        self.assertEqual(target.read_bytes(), b"new payload")
+        self.assertEqual(list(self.root.glob(".build-info.json.*.tmp")), [])
 
     def test_sign_and_verify(self):
         sign_runtime_manifest(self.root, self.key, now=self.now)
