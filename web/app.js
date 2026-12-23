@@ -206,15 +206,26 @@ function renderAttached() {
 }
 function warn(text) { $("state").textContent = text; $("dot").className = "bad"; }
 async function addFiles(list) {
+  const outcomes = [];
   for (const file of list) {
-    const size = pending.reduce((n, f) => n + f.text.length, 0);
-    if (file.size > FILE_LIMIT * 4) { warn(file.name + " çox böyükdür"); continue; }
-    const text = await file.text();
-    if (/[\u0000\uFFFD]/.test(text)) warn(file.name + " mətn faylı deyil");
-    else if (size + text.length > FILE_LIMIT) warn(file.name + " sığmır (limit " + FILE_LIMIT + " simvol)");
-    else pending.push({name: file.name.slice(0, 80), text});
+    try {
+      const size = pending.reduce((n, item) => n + item.text.length, 0);
+      if (file.size > FILE_LIMIT * 4) throw new Error("fayl ölçüsü limitini keçir");
+      const text = await file.text();
+      if (/[\u0000\uFFFD]/.test(text)) throw new Error("mətn faylı kimi oxunmadı");
+      if (size + text.length > FILE_LIMIT) throw new Error("ümumi " + FILE_LIMIT + " simvol limitini keçir");
+      pending.push({name: file.name.slice(0, 80), text});
+      outcomes.push(file.name + ": əlavə edildi");
+    } catch (error) {
+      outcomes.push(file.name + ": " + (error.message || "oxuma xətası"));
+    }
   }
   renderAttached();
+  if (outcomes.length) {
+    const rejected = outcomes.filter(item => !item.endsWith(": əlavə edildi"));
+    if (rejected.length) warn(rejected.join(" · "));
+    else { $("dot").className = "ok"; $("state").textContent = outcomes.join(" · "); }
+  }
 }
 
 function render() {
