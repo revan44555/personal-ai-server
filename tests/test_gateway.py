@@ -343,6 +343,51 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await client.close()
 
+    async def test_tenant_request_quota_is_aggregate_across_client_ips(self):
+        keys = {
+            "tenant-alpha-secret-0123456789abcdef0123456789": "alpha",
+            "tenant-beta-secret-0123456789abcdef0123456789": "beta",
+        }
+
+        class EmptyRAG:
+            def list_documents(self, *, tenant_id="legacy"):
+                return [{"tenant": tenant_id}]
+
+        with tempfile.TemporaryDirectory() as directory:
+            app = create_gateway_app(
+                str(self.upstream.make_url("/")).rstrip("/"),
+                "upstream-server-secret",
+                rate_limit_db_path=":memory:",
+                rate_capacity=1,
+                rate_period=60,
+                rag_store=EmptyRAG(),
+                skills_manager=SkillsManager(Path(directory) / "skills"),
+                tenant_api_keys=keys,
+            )
+            client = TestClient(TestServer(app))
+            await client.start_server()
+            try:
+                alpha_headers = {
+                    "Authorization": "Bearer " + next(k for k, v in keys.items() if v == "alpha"),
+                    "CF-Connecting-IP": "203.0.113.1",
+                }
+                first = await client.get("/rag/documents", headers=alpha_headers)
+                self.assertEqual(first.status, 200)
+
+                alpha_other_ip = dict(alpha_headers, **{"CF-Connecting-IP": "203.0.113.2"})
+                second = await client.get("/rag/documents", headers=alpha_other_ip)
+                self.assertEqual(second.status, 429)
+
+                beta_key = next(k for k, v in keys.items() if v == "beta")
+                beta = await client.get(
+                    "/rag/documents",
+                    headers={"Authorization": "Bearer " + beta_key,
+                             "CF-Connecting-IP": "203.0.113.3"},
+                )
+                self.assertEqual(beta.status, 200)
+            finally:
+                await client.close()
+
     async def test_persistent_tenant_credential_can_be_revoked_without_gateway_restart(self):
         from tenant_credentials import TenantCredentialStore
 
