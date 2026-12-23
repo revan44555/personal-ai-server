@@ -129,7 +129,7 @@ class SkillsManagerTests(unittest.TestCase):
         import io, zipfile
         traversal = io.BytesIO()
         with zipfile.ZipFile(traversal, "w") as archive:
-            archive.writestr("demo\\\\..\\\\escape\\\\SKILL.md", skill_text("escape"))
+            archive.writestr("demo\\..\\escape\\SKILL.md", skill_text("escape"))
         with self.assertRaises(SkillError):
             self.manager.import_zip(traversal.getvalue())
 
