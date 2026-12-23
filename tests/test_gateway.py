@@ -283,6 +283,35 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await client.close()
 
+    async def test_tenant_credentials_load_from_environment_and_replace_legacy_key(self):
+        class EmptyRAG:
+            def list_documents(self, *, tenant_id="legacy"):
+                return [{"tenant": tenant_id}]
+
+        with patch.dict(os.environ, {
+            "TENANT_API_KEYS_JSON": '{"tenant-secret":"tenant-a"}'
+        }):
+            app = create_gateway_app(
+                str(self.upstream.make_url("/")).rstrip("/"),
+                "rate-limit-secret",
+                rate_limit_db_path=":memory:",
+                rag_store=EmptyRAG(),
+            )
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        try:
+            accepted = await client.get(
+                "/rag/documents", headers={"Authorization": "Bearer tenant-secret"},
+            )
+            self.assertEqual(accepted.status, 200)
+            self.assertEqual((await accepted.json())["documents"], [{"tenant": "tenant-a"}])
+            rejected = await client.get(
+                "/rag/documents", headers={"Authorization": "Bearer test-secret"},
+            )
+            self.assertEqual(rejected.status, 401)
+        finally:
+            await client.close()
+
     async def test_health_is_available_without_api_key(self):
         response = await self.gateway.get("/health")
         self.assertEqual(response.status, 200)
