@@ -213,6 +213,24 @@ class RAGStoreTests(unittest.TestCase):
             migrated = RAGStore(database, embedder=HashEmbedder())
             self.assertEqual(migrated.list_documents()[0]["id"], "c" * 32)
             self.assertEqual(migrated.list_documents(tenant_id="new-tenant"), [])
+            with migrated._connection() as connection:
+                self.assertEqual(
+                    connection.execute(
+                        "SELECT MAX(version) FROM schema_migrations"
+                    ).fetchone()[0],
+                    1,
+                )
+
+    def test_rag_store_rejects_a_newer_unknown_schema_version(self):
+        import sqlite3
+
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "future.sqlite3"
+            store = RAGStore(database, embedder=HashEmbedder())
+            with store._connection() as connection:
+                connection.execute("INSERT INTO schema_migrations(version) VALUES(2)")
+            with self.assertRaisesRegex(RAGError, "newer than this application"):
+                RAGStore(database, embedder=HashEmbedder())
 
     def test_legacy_documents_remain_in_legacy_tenant(self):
         legacy = self.store.add_document("legacy.txt", "Old shared corpus record.")
