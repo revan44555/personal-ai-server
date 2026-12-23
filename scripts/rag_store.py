@@ -81,11 +81,9 @@ class RAGStore:
     def __init__(self, db_path: str | Path, *, embedder: Any = None,
                  model_cache_dir: str | Path | None = None):
         self.db_path = Path(db_path)
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            os.chmod(self.db_path.parent, 0o700)
-        except OSError:
-            pass
+        # Restrict newly created storage directories without changing
+        # permissions on an existing caller-managed parent directory.
+        self.db_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.model_cache_dir = Path(
             model_cache_dir or os.environ.get(
                 "RAG_MODEL_CACHE", str(self.db_path.parent / "embedding-models")
