@@ -67,6 +67,32 @@ class RAGStoreTests(unittest.TestCase):
                 0o600,
             )
 
+    def test_database_and_wal_sidecars_use_private_permissions(self):
+        import os
+        import stat
+
+        with tempfile.TemporaryDirectory() as directory:
+            parent = Path(directory) / "shared"
+            parent.mkdir()
+            os.chmod(parent, 0o755)
+            database = parent / "knowledge.sqlite3"
+            store = RAGStore(database, embedder=HashEmbedder())
+            connection = store._connect()
+            try:
+                connection.execute(
+                    "INSERT INTO documents(id, name, sha256, created_at) VALUES(?,?,?,?)",
+                    ("a" * 32, "private.txt", "b" * 64, "2026-01-01T00:00:00+00:00"),
+                )
+                connection.commit()
+                self.assertEqual(stat.S_IMODE(database.stat().st_mode), 0o600)
+                for suffix in ("-wal", "-shm"):
+                    sidecar = Path(str(database) + suffix)
+                    self.assertTrue(sidecar.exists(), suffix)
+                    self.assertEqual(stat.S_IMODE(sidecar.stat().st_mode), 0o600)
+                self.assertEqual(stat.S_IMODE(parent.stat().st_mode), 0o755)
+            finally:
+                connection.close()
+
     def test_ingest_hybrid_search_and_source_metadata(self):
         doc = self.store.add_document(
             "baku.md",
