@@ -208,14 +208,22 @@ class RuntimeStagingTests(unittest.TestCase):
             self.assertFalse((destination / "stale.so").exists())
             self.assertFalse(destination.with_name("active.old").exists())
 
-    def test_ensure_executables_restores_server_permission(self):
+    def test_ensure_executables_restores_server_permission_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_elf(root / "llama-server")
             os.chmod(root / "llama-server", 0o444)
+            metadata = root / "build-info.json"
+            metadata.write_text("{}")
+            os.chmod(metadata, 0o444)
+            signature = root / "runtime-manifest.json"
+            signature.write_text("{}")
+            os.chmod(signature, 0o444)
             changed = ru.ensure_executables(root)
             self.assertEqual(changed, ["llama-server"])
             self.assertTrue(os.access(root / "llama-server", os.X_OK))
+            self.assertFalse(os.access(metadata, os.X_OK))
+            self.assertFalse(os.access(signature, os.X_OK))
 
 
 class ConfigTests(unittest.TestCase):
