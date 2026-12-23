@@ -187,3 +187,14 @@ Document skills in the Anthropic repository include per-skill `LICENSE.txt` file
 
 
 To update an installed skill, remove it in Settings and import it again. The importer intentionally refuses silent overwrites. Skills are stored under `data/skills` by default; set `SKILLS_DIR` before starting the gateway to use a persistent volume or mounted Drive folder.
+
+
+## Optional tenant credentials
+
+For deployments requiring isolated RAG and Skills data, set `TENANT_API_KEYS_JSON` in the notebook/runtime secret environment before the gateway starts. Its value must be a JSON object mapping one high-entropy bearer key to each unique tenant ID:
+
+    {"<secret-key-for-alpha>":"alpha","<secret-key-for-beta>":"beta"}
+
+Do not commit the value, place it in notebook output, or log it. When configured, these credentials replace the legacy shared bearer key on protected routes. The gateway derives tenant identity only from the matched credential. RAG document operations and Skills storage are tenant-scoped; existing RAG rows remain under the `legacy` tenant and are not automatically shared. Without this variable, the existing single-operator shared-key mode remains active.
+
+This is an opt-in static credential map, not a complete user/account service. Key rotation requires updating the deployment secret and restarting the gateway. Keep a secure copy of the previous map for controlled rollback.
