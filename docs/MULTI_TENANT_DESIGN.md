@@ -43,7 +43,7 @@ Implemented store methods accept a trusted `tenant_id` keyword (defaulting to `l
 
 - **Implemented:** Skills list, activation, enable/disable, import, recommended install, export, and delete operate on a server-derived tenant-specific directory in tenant mode. Tenant Skills roots are owner-only (mode 0700), and symbolic-link roots are rejected.
 - **Implemented:** document uploads, including ZIP members, are indexed using the authenticated tenant identity.
-- **Implemented in registry mode:** daily request counters grouped by tenant and category (inference, tools, RAG, Skills), retained for 365 days; and route outcome audit events (category, method, HTTP status), retained for 90 days. These are admitted request counts and metadata-only audit events, not token usage or billing. Failed authentication and rate-limit denials are not yet audited.
+- **Implemented in registry mode:** daily request counters grouped by tenant and category (inference, tools, RAG, Skills), retained for 365 days; and route outcome audit events (category, method, HTTP status), retained for 90 days and capped at 100,000 recent events per tenant. These are admitted request counts and metadata-only audit events, not token usage or billing. Failed authentication and rate-limit denials are not yet audited.
 - **Not implemented:** server-side conversation history, audit coverage for failed authentication/rate-limit denials/credential administration, background jobs, or any future shared cache policy. Review each new server-side state feature before exposing it to tenant mode.
 
 ## 5. Required negative tests
