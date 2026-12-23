@@ -1,16 +1,17 @@
 # Multi-tenant isolation design
 
-Status: **partially implemented; opt-in static tenant mode**.
+Status: **partially implemented; opt-in static or persistent tenant mode**.
 
-The gateway supports tenant credentials through `TENANT_API_KEYS_JSON` or the `tenant_api_keys` argument. Tenant identity is derived from the matched bearer key, and RAG documents, Skills directories, and rate-limit buckets are tenant-scoped. The default remains the legacy shared-key mode. This is not yet a complete production multi-tenant account service; the remaining work is listed below.
+The gateway supports a static `TENANT_API_KEYS_JSON` map or a persistent SQLite credential registry configured with `TENANT_CREDENTIAL_DB_PATH` and `TENANT_CREDENTIAL_HMAC_KEY`. Tenant identity is derived from the authenticated bearer credential. RAG, Skills, aggregate request throttling, and daily request counts are tenant-scoped in registry mode. The default remains the legacy shared-key mode. This is not a complete production multi-tenant account service; the remaining work is listed below.
 
 ## 1. Identity and authentication
 
-- **Implemented:** load a static JSON map from deployment secrets; each bearer key must be at least 32 characters and map to a unique, non-reserved tenant ID.
-- **Implemented:** derive `tenant_id` in gateway middleware from the matched bearer credential; compare the supplied authorization value using constant-time comparison.
+- **Implemented:** static JSON credentials remain supported for compatibility; each bearer key must be at least 32 characters and map to a unique, non-reserved tenant ID.
+- **Implemented:** persistent SQLite registry stores keyed HMAC-SHA256 digests, never raw API keys. The local CLI creates, lists, and revokes credentials; the gateway checks the registry on each protected request, so revocation takes effect without restart.
+- **Implemented:** derive `tenant_id` in gateway middleware from the matched bearer credential; registry tenant IDs are validated again when read from storage.
 - **Implemented:** reject caller-supplied tenant ownership fields in the RAG upload/search request schemas.
-- **Not implemented:** persistent credential registry, digest-at-rest credential storage, self-service provisioning, revocation API, or bounded key-rotation overlap. Replace the static environment map with a managed identity service before production account lifecycle is required.
-- The legacy single-key mode remains available when `TENANT_API_KEYS_JSON` is absent. When the map is configured, the legacy shared key is not accepted for protected routes.
+- **Not implemented:** external identity provider, remote administrative API, self-service provisioning, or seamless HMAC-key rotation. Losing or changing the registry HMAC key invalidates all stored credentials.
+- The legacy single-key mode remains available when neither tenant configuration is present. Static map and registry modes are mutually exclusive.
 
 ## 2. RAG schema migration
 
@@ -26,7 +27,9 @@ CREATE INDEX idx_documents_tenant_sha
 
 **Implemented:** the store adds `tenant_id TEXT NOT NULL DEFAULT 'legacy'` to existing databases, creates tenant-scoped indexes, and assigns pre-existing rows to `legacy`. New content digests are namespaced by tenant before being stored, so identical content in different tenants does not collide. New databases use a unique index on `(tenant_id, sha256)`. On upgraded databases, SQLite's previous global unique constraint may remain; tenant-namespaced digests preserve separate tenant uploads without rebuilding that table.
 
-**Not yet implemented:** a versioned migration ledger, a maintenance-mode migration command, automated backup verification, or a documented rollback tool. Back up the SQLite database safely before first tenant-mode startup, accounting for WAL/SHM state, and verify restore separately.
+**Implemented:** `scripts/sqlite_backup.py` uses SQLite's online backup API (including committed WAL content), verifies the copy with `PRAGMA integrity_check`, and supports restore after the service is stopped. Tests cover WAL consistency, file permissions, path safety, and restore behavior.
+
+**Still not implemented:** a versioned RAG migration ledger, automated pre-migration backup, maintenance-mode migration command, or automatic rollback. Operators must run and verify backups before schema changes.
 
 ## 3. Mandatory store API changes
 
@@ -36,12 +39,15 @@ Implemented store methods accept a trusted `tenant_id` keyword (defaulting to `l
 
 - **Implemented:** Skills list, activation, enable/disable, import, recommended install, export, and delete operate on a server-derived tenant-specific directory in tenant mode. Tenant Skills roots are owner-only (mode 0700), and symbolic-link roots are rejected.
 - **Implemented:** document uploads, including ZIP members, are indexed using the authenticated tenant identity.
-- **Not implemented:** server-side conversation history, tenant-scoped audit records, background jobs, or any future shared cache policy. Review each new server-side state feature before exposing it to tenant mode.
+- **Implemented in registry mode:** daily request counters grouped by tenant and category (inference, tools, RAG, Skills, monitoring); the local CLI can report aggregates. These are admitted request counts, not token usage or billing.
+- **Not implemented:** server-side conversation history, tenant-aware detailed audit events, background jobs, or any future shared cache policy. Review each new server-side state feature before exposing it to tenant mode.
 
 ## 5. Required negative tests
 
-Current tests cover two-tenant RAG list/search/delete/deduplication, legacy-row migration, gateway credential selection, rejection of forged RAG tenant fields, and separate Skills import/enable state. Extend coverage to tenant export, Skills delete/activation, explicit FTS-only cases, key revocation/rotation when a registry exists, and persistent deployment storage. The real SQLite store tests and gateway middleware tests are run in CI.
+Current tests cover two-tenant RAG list/search/delete/deduplication, legacy-row migration, gateway credential selection, rejection of forged RAG tenant fields, separate Skills import/enable state, registry persistence, immediate revocation, tampered tenant identity rejection, CLI operations, aggregate tenant request limits across IPs, daily usage counts, and SQLite backup/restore. Remaining useful coverage includes explicit FTS-only cases, automated RAG migration rollback, and a long-lived deployment test using an actual persistent volume. These tests run in GitHub Actions.
 
 ## 6. Rollout gates
 
-Tenant mode is currently opt-in and suitable only where the implemented RAG/Skills isolation is sufficient. Before production use as a complete multi-tenant service, add a managed credential lifecycle, tested backup/restore and rollback, tenant-scoped inference/tool quotas and usage accounting, tenant-aware audit/monitoring, and an end-to-end persistent deployment test with independent credentials.
+Tenant mode is opt-in. The gateway now enforces an aggregate request-rate limit per tenant across client IPs as well as a per-tenant/IP limit (defaults: 20 requests per 60 seconds). Registry mode records daily admitted request counts by category. These are not token-based inference budgets.
+
+Before treating the service as a complete production multi-tenant platform, add an external identity provider or remote administrative interface, a tested HMAC-key rotation procedure, token-based inference/tool budgets, tenant-aware audit events and monitoring, automated migration rollback, scheduled backup/restore exercises, and an end-to-end deployment test with independent credentials on persistent storage.
