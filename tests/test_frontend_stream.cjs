@@ -112,8 +112,8 @@ test("chat UI script parses and exposes only opt-in tools", () => {
   assert.match(html, /id="sidebar-close"/);
   assert.match(html, /id="sidebar-toggle"/);
   assert.match(html, /data-section="knowledge"/);
-  assert.match(css, /html\\[data-theme="dark"\\]/);
-  assert.match(css, /html\\[data-theme="teal"\\]/);
+  assert.match(css, /html\[data-theme="dark"\]/);
+  assert.match(css, /html\[data-theme="teal"\]/);
   assert.match(css, /--bg:#0d191b/);
   assert.ok(!app.includes("Nə haqqında danışaq?"), "empty chat does not show a prompt card");
   assert.ok(app.includes("Kopyalama alınmadı"), "clipboard failures are visible");
