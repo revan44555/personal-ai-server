@@ -147,6 +147,42 @@ class RAGStoreTests(unittest.TestCase):
             item.get("model") == model_name for item in TextEmbedding.list_supported_models()
         ))
 
+    def test_tenant_documents_are_isolated_for_list_search_delete_and_deduplication(self):
+        alpha = self.store.add_document(
+            "shared.txt", "Alpha tenant private project note.",
+            tenant_id="alpha",
+        )
+        beta = self.store.add_document(
+            "shared.txt", "Beta tenant private project note.",
+            tenant_id="beta",
+        )
+        self.assertNotEqual(alpha["document_id"], beta["document_id"])
+        self.assertEqual(
+            [item["name"] for item in self.store.list_documents(tenant_id="alpha")],
+            ["shared.txt"],
+        )
+        self.assertEqual(
+            [item["name"] for item in self.store.list_documents(tenant_id="beta")],
+            ["shared.txt"],
+        )
+        self.assertEqual(self.store.search("Alpha private", tenant_id="beta"), [])
+        self.assertEqual(self.store.search("Beta private", tenant_id="alpha"), [])
+        self.assertFalse(self.store.delete_document(beta["document_id"], tenant_id="alpha"))
+        self.assertEqual(len(self.store.list_documents(tenant_id="beta")), 1)
+        duplicate = self.store.add_document(
+            "renamed.md", "Alpha tenant private project note.",
+            tenant_id="alpha",
+        )
+        self.assertTrue(duplicate["duplicate"])
+        self.assertEqual(duplicate["document_id"], alpha["document_id"])
+
+    def test_legacy_documents_remain_in_legacy_tenant(self):
+        legacy = self.store.add_document("legacy.txt", "Old shared corpus record.")
+        self.assertEqual(len(self.store.list_documents()), 1)
+        self.assertEqual(self.store.list_documents(tenant_id="new-tenant"), [])
+        self.assertEqual(self.store.search("Old shared", tenant_id="new-tenant"), [])
+        self.assertEqual(self.store.list_documents(tenant_id="legacy")[0]["id"], legacy["document_id"])
+
     def test_rejects_oversized_document(self):
         with self.assertRaises(RAGError):
             self.store.add_document("large.txt", "x" * 250_001)
