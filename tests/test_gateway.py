@@ -250,13 +250,13 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             "rate-limit-secret",
             rate_limit_db_path=":memory:",
             rag_store=rag,
-            tenant_api_keys={"alpha-secret": "alpha", "beta-secret": "beta"},
+            tenant_api_keys={"alpha-secret-0123456789abcdef0123456789abcdef": "alpha", "beta-secret-0123456789abcdef0123456789abcdef": "beta"},
         )
         client = TestClient(TestServer(app))
         await client.start_server()
         try:
-            alpha_headers = {"Authorization": "Bearer alpha-secret"}
-            beta_headers = {"Authorization": "Bearer beta-secret"}
+            alpha_headers = {"Authorization": "Bearer alpha-secret-0123456789abcdef0123456789abcdef"}
+            beta_headers = {"Authorization": "Bearer beta-secret-0123456789abcdef0123456789abcdef"}
             response = await client.post(
                 "/rag/documents", json={"name": "alpha.txt", "text": "Alpha data"},
                 headers=alpha_headers,
@@ -289,7 +289,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 return [{"tenant": tenant_id}]
 
         with patch.dict(os.environ, {
-            "TENANT_API_KEYS_JSON": '{"tenant-secret":"tenant-a"}'
+            "TENANT_API_KEYS_JSON": '{"tenant-secret-0123456789abcdef0123456789abcdef":"tenant-a"}'
         }):
             app = create_gateway_app(
                 str(self.upstream.make_url("/")).rstrip("/"),
@@ -301,7 +301,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         await client.start_server()
         try:
             accepted = await client.get(
-                "/rag/documents", headers={"Authorization": "Bearer tenant-secret"},
+                "/rag/documents", headers={"Authorization": "Bearer tenant-secret-0123456789abcdef0123456789abcdef"},
             )
             self.assertEqual(accepted.status, 200)
             self.assertEqual((await accepted.json())["documents"], [{"tenant": "tenant-a"}])
