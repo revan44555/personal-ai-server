@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import stat
 import zipfile
+import zlib
 from pathlib import Path, PurePosixPath
 
 MAX_FILE_BYTES = 250_000
@@ -216,7 +217,7 @@ def extract_zip_documents(name: str, data: bytes) -> list[tuple[str, bytes]]:
                 try:
                     with archive.open(entry, "r") as stream:
                         content = stream.read(MAX_FILE_BYTES + 1)
-                except (RuntimeError, zipfile.BadZipFile, OSError) as exc:
+                except (RuntimeError, NotImplementedError, zipfile.BadZipFile, OSError, zlib.error) as exc:
                     raise DocumentParseError("ZIP member could not be read safely.") from exc
                 if len(content) > MAX_FILE_BYTES or len(content) != entry.file_size:
                     raise DocumentParseError("ZIP member size does not match its declared size or exceeds the limit.")
