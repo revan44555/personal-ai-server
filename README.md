@@ -135,5 +135,5 @@ This implements the open `SKILL.md` format and progressive disclosure; it does n
 
 ## Tenant credentials, quotas and backups
 
-Optional tenant mode separates RAG documents and Skills, supports persistent HMAC-backed API credentials with local revocation, applies aggregate request-rate limits per tenant, and records daily request counts by service category. For setup and operational commands, see [tenant credential registry and SQLite backup/restore](docs/REFERENCE.md#tenant-credentials-and-registry) and the [multi-tenant deployment limits](SECURITY.md). This is not a full identity provider or token-billing system.
+Optional tenant mode separates RAG documents and Skills, supports persistent HMAC-backed API credentials with local revocation, applies aggregate request-rate limits per tenant, and records daily request counts by service category and limited route outcome audit metadata. For setup and operational commands, see [tenant credential registry and SQLite backup/restore](docs/REFERENCE.md#tenant-credentials-and-registry) and the [multi-tenant deployment limits](SECURITY.md). This is not a full identity provider or token-billing system.
 
