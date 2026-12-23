@@ -100,7 +100,7 @@ test("chat UI script parses and exposes only opt-in tools", () => {
   assert.match(html, /id="monitor-output"/);
   assert.match(html, /id="skill-import"/);
   assert.match(html, /id="skill-list"/);
-  assert.ok(html.includes("Skill daxilindəki skriptlər icra edilmir"));
+  assert.ok(html.includes("skriptlər isə icra edilmir"));
   assert.ok(api.includes('fetch("/skills/activate?query="'));
   assert.ok(app.includes('fetch("/skills/import"'));
   assert.ok(app.includes("api.retrieveSkillContext"));
