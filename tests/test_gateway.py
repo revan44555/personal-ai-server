@@ -361,7 +361,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ, {
             "TENANT_CREDENTIAL_DB_PATH": db_path,
             "TENANT_CREDENTIAL_HMAC_KEY": hmac_key,
-        }, clear=False):
+        }, clear=True):
             app = create_gateway_app(
                 str(self.upstream.make_url("/")).rstrip("/"),
                 "upstream-server-secret",
@@ -395,7 +395,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 "TENANT_CREDENTIAL_DB_PATH": str(Path(directory) / "credentials.sqlite3"),
                 "TENANT_CREDENTIAL_HMAC_KEY": "credential-hmac-secret-at-least-32-characters",
                 "TENANT_API_KEYS_JSON": '{"tenant-secret-0123456789abcdef0123456789abcdef":"tenant_a"}',
-            }, clear=False):
+            }, clear=True):
                 with self.assertRaises(ValueError):
                     create_gateway_app(
                         str(self.upstream.make_url("/")).rstrip("/"),
