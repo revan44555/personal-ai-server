@@ -87,7 +87,7 @@ Bilmen gerekenler:
 | Notebook "retrying with 8192" diyor | GPU belleği yetmemiş olabilir; küçük bağlamla çalışmaya devam eder. |
 | Sunucu kapandı | 55 dakika dolmuş olabilir; sunucu hücresini yeniden çalıştır. |
 
-## Google Colab
+Public Kaggle gateway: /v1/* is Bearer-key protected; default limit is 20 requests/minute per client IP, request bodies are capped at 2 MiB, and up to two upstream requests are active at once. Rate-limit counters are in-memory and reset with the notebook session.\n\n## Google Colab
 
 [`colab/colab-launcher.ipynb`](colab/colab-launcher.ipynb) sunucuyu yalnızca Colab içinde açar; internetten erişim yoktur.
 

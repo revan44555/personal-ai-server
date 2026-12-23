@@ -1,0 +1,139 @@
+import asyncio
+import sys
+import unittest
+from pathlib import Path
+
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from gateway import TokenBucketLimiter, create_gateway_app
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+class LimiterTests(unittest.TestCase):
+    def test_token_bucket_refills_and_returns_retry_time(self):
+        clock = FakeClock()
+        limiter = TokenBucketLimiter(2, 10, clock=clock)
+        self.assertEqual(limiter.allow("ip"), (True, 0.0))
+        self.assertEqual(limiter.allow("ip"), (True, 0.0))
+        allowed, retry = limiter.allow("ip")
+        self.assertFalse(allowed)
+        self.assertEqual(retry, 5.0)
+        clock.now = 5.0
+        self.assertTrue(limiter.allow("ip")[0])
+
+    def test_bucket_count_is_bounded(self):
+        limiter = TokenBucketLimiter(1, 60, max_clients=2)
+        for key in ("a", "b", "c"):
+            limiter.allow(key)
+        self.assertEqual(len(limiter._buckets), 2)
+
+
+class GatewayTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        async def models(request):
+            return web.json_response({"data": [{"id": "test-model"}]})
+
+        async def echo(request):
+            body = await request.read()
+            return web.Response(body=body, content_type="application/octet-stream")
+
+        async def stream(request):
+            response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
+            await response.prepare(request)
+            await response.write(b"first")
+            await asyncio.sleep(0.08)
+            await response.write(b"second")
+            await response.write_eof()
+            return response
+
+        async def health(request):
+            return web.json_response({"status": "ok"})
+
+        upstream_app = web.Application(client_max_size=1024 * 1024)
+        upstream_app.router.add_get("/health", health)
+        upstream_app.router.add_get("/v1/models", models)
+        upstream_app.router.add_post("/echo", echo)
+        upstream_app.router.add_get("/stream", stream)
+        self.upstream = TestClient(TestServer(upstream_app))
+        await self.upstream.start_server()
+
+        app = create_gateway_app(
+            str(self.upstream.make_url("/")).rstrip("/"),
+            "test-secret",
+            rate_capacity=10,
+            rate_period=60,
+            max_body_bytes=8,
+        )
+        self.gateway = TestClient(TestServer(app))
+        await self.gateway.start_server()
+
+    async def asyncTearDown(self):
+        await self.gateway.close()
+        await self.upstream.close()
+
+    async def test_api_requires_bearer_key(self):
+        response = await self.gateway.get("/v1/models")
+        self.assertEqual(response.status, 401)
+        response = await self.gateway.get(
+            "/v1/models", headers={"Authorization": "Bearer wrong"}
+        )
+        self.assertEqual(response.status, 401)
+
+    async def test_valid_api_key_is_forwarded(self):
+        response = await self.gateway.get(
+            "/v1/models", headers={"Authorization": "Bearer test-secret"}
+        )
+        self.assertEqual(response.status, 200)
+        self.assertEqual((await response.json())["data"][0]["id"], "test-model")
+
+    async def test_health_is_available_without_api_key(self):
+        response = await self.gateway.get("/health")
+        self.assertEqual(response.status, 200)
+
+    async def test_internal_llama_endpoints_are_not_public(self):
+        for path in ("/completion", "/props", "/slots", "/metrics"):
+            response = await self.gateway.get(path)
+            self.assertEqual(response.status, 404, path)
+
+    async def test_oversized_body_is_rejected(self):
+        response = await self.gateway.post("/echo", data=b"123456789")
+        self.assertEqual(response.status, 413)
+
+    async def test_stream_is_forwarded_in_chunks(self):
+        response = await self.gateway.get("/stream")
+        first = await asyncio.wait_for(response.content.read(5), timeout=0.05)
+        self.assertEqual(first, b"first")
+        rest = await response.read()
+        self.assertEqual(rest, b"second")
+
+    async def test_rate_limit_returns_429_and_retry_after(self):
+        app = create_gateway_app(
+            str(self.upstream.make_url("/")).rstrip("/"),
+            "test-secret",
+            rate_capacity=1,
+            rate_period=60,
+        )
+        limited = TestClient(TestServer(app))
+        await limited.start_server()
+        try:
+            headers = {"Authorization": "Bearer test-secret", "CF-Connecting-IP": "203.0.113.8"}
+            first = await limited.get("/v1/models", headers=headers)
+            self.assertEqual(first.status, 200)
+            second = await limited.get("/v1/models", headers=headers)
+            self.assertEqual(second.status, 429)
+            self.assertGreaterEqual(int(second.headers["Retry-After"]), 1)
+        finally:
+            await limited.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

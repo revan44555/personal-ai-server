@@ -72,8 +72,9 @@ class KaggleNotebookTests(unittest.TestCase):
             for cell in self.data["cells"] if cell["cell_type"] == "code"
         ]
         tunnel = next(source for source in sources if "open_tunnel(" in source)
-        self.assertIn("open_tunnel(BASE_URL, LLAMA.api_key", tunnel)
+        self.assertIn("open_tunnel(PUBLIC_BASE_URL, LLAMA.api_key", tunnel)
         self.assertIn("LLAMA.on_stop.append(TUNNEL.stop)", tunnel)
+        self.assertIn("LLAMA.on_stop.append(GATEWAY.stop)", next(source for source in sources if "GatewayProxy(" in source))
         # A missing Worker secret must not take down a working tunnel.
         self.assertNotIn("raise RuntimeError(\"TUNNEL_UPDATE_SECRET", tunnel)
         self.assertNotIn("print(API_KEY)", tunnel)

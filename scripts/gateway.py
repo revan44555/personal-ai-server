@@ -1,0 +1,269 @@
+"""Authenticated, rate-limited streaming gateway for the public tunnel."""
+from __future__ import annotations
+
+import asyncio
+import hmac
+import ipaddress
+import threading
+import time
+from collections import OrderedDict
+from contextlib import asynccontextmanager
+from typing import Any
+
+from aiohttp import ClientError, ClientSession, ClientTimeout, web
+
+_HOP_BY_HOP = {
+    "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
+    "te", "trailer", "transfer-encoding", "upgrade",
+}
+_ALLOWED_METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+
+
+class TokenBucketLimiter:
+    """Bounded in-memory token buckets; one bucket per normalized client address."""
+
+    def __init__(self, capacity: int = 20, refill_period: float = 60.0,
+                 max_clients: int = 4096, clock=time.monotonic):
+        if capacity < 1 or refill_period <= 0 or max_clients < 1:
+            raise ValueError("Rate-limit settings must be positive.")
+        self.capacity = float(capacity)
+        self.refill_rate = self.capacity / float(refill_period)
+        self.refill_period = float(refill_period)
+        self.max_clients = int(max_clients)
+        self.clock = clock
+        self._buckets: OrderedDict[str, tuple[float, float]] = OrderedDict()
+
+    def allow(self, key: str) -> tuple[bool, float]:
+        now = self.clock()
+        tokens, updated = self._buckets.pop(key, (self.capacity, now))
+        tokens = min(self.capacity, tokens + max(0.0, now - updated) * self.refill_rate)
+        if tokens >= 1.0:
+            tokens -= 1.0
+            self._buckets[key] = (tokens, now)
+            allowed, retry = True, 0.0
+        else:
+            retry = (1.0 - tokens) / self.refill_rate
+            self._buckets[key] = (tokens, now)
+            allowed = False
+        while len(self._buckets) > self.max_clients:
+            self._buckets.popitem(last=False)
+        return allowed, retry
+
+
+def _client_identity(request: web.Request) -> str:
+    """Trust tunnel-injected client IP headers only on the loopback tunnel hop."""
+    peer = request.remote or "unknown"
+    try:
+        is_loopback_peer = ipaddress.ip_address(peer).is_loopback
+    except ValueError:
+        is_loopback_peer = False
+    if is_loopback_peer:
+        candidates = [request.headers.get("CF-Connecting-IP", "")]
+        # ngrok appends the connecting client to X-Forwarded-For; use its last hop.
+        forwarded = request.headers.get("X-Forwarded-For", "")
+        if forwarded:
+            candidates.append(forwarded.split(",")[-1].strip())
+        for candidate in candidates:
+            try:
+                return str(ipaddress.ip_address(candidate.strip()))
+            except ValueError:
+                continue
+    try:
+        return str(ipaddress.ip_address(peer))
+    except ValueError:
+        return "unknown"
+
+
+def _filtered_headers(headers, *, request: bool = False) -> dict[str, str]:
+    connection_tokens = {
+        token.strip().lower()
+        for token in headers.get("Connection", "").split(",")
+        if token.strip()
+    }
+    blocked = _HOP_BY_HOP | connection_tokens
+    blocked |= {"host", "content-length", "expect"} if request else {
+        "content-length", "server", "date",
+    }
+    return {key: value for key, value in headers.items() if key.lower() not in blocked}
+
+
+def create_gateway_app(
+    upstream_url: str,
+    api_key: str,
+    *,
+    rate_capacity: int = 20,
+    rate_period: float = 60.0,
+    max_body_bytes: int = 2 * 1024 * 1024,
+    max_concurrent: int = 2,
+) -> web.Application:
+    """Build a same-origin reverse proxy that preserves streaming responses."""
+    if not upstream_url.startswith("http://127.0.0.1:"):
+        raise ValueError("Gateway upstream must be a loopback HTTP URL.")
+    if not api_key or not api_key.strip():
+        raise ValueError("A non-empty API key is required for the public gateway.")
+    if max_body_bytes < 1 or max_concurrent < 1:
+        raise ValueError("Body and concurrency limits must be positive.")
+
+    limiter = TokenBucketLimiter(rate_capacity, rate_period)
+    concurrency = asyncio.Semaphore(max_concurrent)
+    upstream = upstream_url.rstrip("/")
+
+    async def session_context(app: web.Application):
+        timeout = ClientTimeout(total=None, connect=10, sock_connect=10, sock_read=None)
+        app["upstream_session"] = ClientSession(timeout=timeout, auto_decompress=False)
+        yield
+        await app["upstream_session"].close()
+
+    @web.middleware
+    async def security_middleware(request: web.Request, handler):
+        if request.content_length is not None and request.content_length > max_body_bytes:
+            raise web.HTTPRequestEntityTooLarge(max_size=max_body_bytes,
+                                                actual_size=request.content_length)
+        if request.path == "/health":
+            return await handler(request)
+        is_api = request.path == "/v1" or request.path.startswith("/v1/")
+        if not is_api and request.path not in {"/", "/index.html", "/sse.js"}:
+            raise web.HTTPNotFound()
+        if is_api:
+            supplied = request.headers.get("Authorization", "")
+            expected = "Bearer " + api_key
+            if not hmac.compare_digest(supplied, expected):
+                raise web.HTTPUnauthorized(
+                    text='{"error":"unauthorized"}',
+                    content_type="application/json",
+                    headers={"Cache-Control": "no-store"},
+                )
+            allowed, retry_after = limiter.allow(_client_identity(request))
+            if not allowed:
+                raise web.HTTPTooManyRequests(
+                    text='{"error":"rate limit exceeded"}',
+                    content_type="application/json",
+                    headers={
+                        "Retry-After": str(max(1, int(retry_after + 0.999))),
+                        "Cache-Control": "no-store",
+                    },
+                )
+        return await handler(request)
+
+    async def proxy(request: web.Request) -> web.StreamResponse:
+        if request.method not in _ALLOWED_METHODS:
+            raise web.HTTPMethodNotAllowed(request.method, _ALLOWED_METHODS)
+        if concurrency.locked():
+            raise web.HTTPTooManyRequests(
+                text='{"error":"server is busy"}',
+                content_type="application/json",
+                headers={"Retry-After": "5", "Cache-Control": "no-store"},
+            )
+        await concurrency.acquire()
+        try:
+            body = await request.read() if request.can_read_body else None
+            target = upstream + request.rel_url.raw_path_qs
+            headers = _filtered_headers(request.headers, request=True)
+            session: ClientSession = request.app["upstream_session"]
+            async with session.request(
+                request.method, target, headers=headers, data=body,
+                allow_redirects=False,
+            ) as upstream_response:
+                response = web.StreamResponse(
+                    status=upstream_response.status,
+                    headers=_filtered_headers(upstream_response.headers),
+                )
+                if request.method == "HEAD":
+                    await response.prepare(request)
+                    await response.write_eof()
+                    return response
+                await response.prepare(request)
+                async for chunk in upstream_response.content.iter_chunked(64 * 1024):
+                    await response.write(chunk)
+                await response.write_eof()
+                return response
+        except web.HTTPException:
+            raise
+        except (ClientError, asyncio.TimeoutError) as exc:
+            raise web.HTTPBadGateway(text='{"error":"upstream unavailable"}',
+                                     content_type="application/json") from exc
+        finally:
+            concurrency.release()
+
+    app = web.Application(
+        client_max_size=max_body_bytes,
+        middlewares=[security_middleware],
+    )
+    app.cleanup_ctx.append(session_context)
+    app.router.add_route("*", "/{tail:.*}", proxy)
+    return app
+
+
+class GatewayProxy:
+    """Run the aiohttp gateway in a managed background thread for notebooks."""
+
+    def __init__(self, upstream_url: str, api_key: str, *, host: str = "127.0.0.1",
+                 port: int = 8001, **limits: Any):
+        self.upstream_url, self.api_key = upstream_url, api_key
+        self.host, self.port, self.limits = host, int(port), limits
+        self.base_url = f"http://{self.host}:{self.port}"
+        self._thread: threading.Thread | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._runner: web.AppRunner | None = None
+        self._ready = threading.Event()
+        self._error: BaseException | None = None
+
+    def start(self, timeout: float = 10.0) -> "GatewayProxy":
+        if self._thread and self._thread.is_alive():
+            return self
+        self._ready.clear()
+        self._error = None
+        self._thread = threading.Thread(target=self._run, name="api-gateway", daemon=True)
+        self._thread.start()
+        if not self._ready.wait(timeout):
+            self.stop()
+            raise TimeoutError("API gateway did not start in time.")
+        if self._error:
+            raise RuntimeError("API gateway failed to start.") from self._error
+        return self
+
+    def _run(self) -> None:
+        loop = asyncio.new_event_loop()
+        self._loop = loop
+        asyncio.set_event_loop(loop)
+
+        async def setup():
+            self._runner = web.AppRunner(
+                create_gateway_app(self.upstream_url, self.api_key, **self.limits),
+                access_log=None,
+            )
+            await self._runner.setup()
+            site = web.TCPSite(self._runner, self.host, self.port)
+            await site.start()
+
+        try:
+            loop.run_until_complete(setup())
+        except BaseException as exc:
+            self._error = exc
+            self._ready.set()
+            loop.close()
+            return
+        self._ready.set()
+        try:
+            loop.run_forever()
+        finally:
+            if self._runner is not None:
+                loop.run_until_complete(self._runner.cleanup())
+            loop.close()
+
+    def stop(self) -> None:
+        loop, thread = self._loop, self._thread
+        if loop is None or thread is None or not thread.is_alive():
+            return
+        if self._runner is not None and loop.is_running():
+            future = asyncio.run_coroutine_threadsafe(self._runner.cleanup(), loop)
+            try:
+                future.result(timeout=10)
+            except Exception:
+                pass
+            loop.call_soon_threadsafe(loop.stop)
+        thread.join(timeout=12)
+        self._thread = None
+        self._runner = None
+        self._loop = None
+
