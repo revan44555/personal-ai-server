@@ -1,5 +1,8 @@
 import asyncio
+import base64
+import io
 import sys
+import zipfile
 import unittest
 from pathlib import Path
 
@@ -172,6 +175,49 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(response.status, 201)
             self.assertEqual(fake.added, ("notes.md", "Salam dunya"))
+        finally:
+            await client.close()
+
+    async def test_rag_indexes_supported_documents_from_zip_upload(self):
+        class FakeRAG:
+            def __init__(self):
+                self.added = []
+
+            def add_document(self, name, text):
+                self.added.append((name, text))
+                return {"document_id": str(len(self.added)).zfill(32),
+                        "name": name, "chunks": 1, "duplicate": False}
+
+            def list_documents(self):
+                return []
+
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as bundle:
+            bundle.writestr("docs/readme.txt", "ZIP salam")
+            bundle.writestr("data.csv", "city\\nBaku")
+            bundle.writestr("ignored.bin", b"ignored")
+        fake = FakeRAG()
+        app = create_gateway_app(
+            str(self.upstream.make_url("/")).rstrip("/"),
+            "test-secret",
+            rag_store=fake,
+        )
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/rag/documents",
+                json={"name": "bundle.zip",
+                      "content_base64": base64.b64encode(archive.getvalue()).decode("ascii")},
+                headers={"Authorization": "Bearer test-secret"},
+            )
+            payload = await response.json()
+            self.assertEqual(response.status, 201)
+            self.assertEqual(payload["indexed"], 2)
+            self.assertEqual(fake.added, [
+                ("bundle.zip/docs/readme.txt", "ZIP salam"),
+                ("bundle.zip/data.csv", "city\\nBaku"),
+            ])
         finally:
             await client.close()
 
