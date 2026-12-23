@@ -8,6 +8,7 @@ import math
 import os
 import re
 import sqlite3
+import stat
 import threading
 import unicodedata
 import uuid
@@ -84,6 +85,18 @@ class RAGStore:
         # Restrict newly created storage directories without changing
         # permissions on an existing caller-managed parent directory.
         self.db_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        # Pre-create the database securely: SQLite WAL/SHM sidecars inherit
+        # the database file's permissions on POSIX systems.
+        flags = os.O_CREAT | os.O_RDWR
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        fd = os.open(self.db_path, flags, 0o600)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise OSError("RAG database path must be a regular file.")
+            os.fchmod(fd, 0o600)
+        finally:
+            os.close(fd)
         self.model_cache_dir = Path(
             model_cache_dir or os.environ.get(
                 "RAG_MODEL_CACHE", str(self.db_path.parent / "embedding-models")
@@ -92,10 +105,6 @@ class RAGStore:
         self._embedder = embedder
         self._embed_lock = threading.RLock()
         self._initialize()
-        try:
-            os.chmod(self.db_path, 0o600)
-        except OSError:
-            pass
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.db_path, timeout=20)
