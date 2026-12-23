@@ -387,7 +387,7 @@ async function exportSkillsZip() {
     const url = URL.createObjectURL(await response.blob());
     const link = document.createElement("a");
     link.href = url; link.download = "agent-skills.zip"; link.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
     $("skill-status").textContent = "Skill-lər ZIP arxivinə yığıldı.";
   } catch (error) { $("skill-status").textContent = error.message; }
   finally { node.disabled = false; }
