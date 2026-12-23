@@ -2,6 +2,7 @@ import os
 import stat
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 import sys
 
@@ -130,6 +131,18 @@ class TenantCredentialStoreTests(unittest.TestCase):
                 store.record_audit_event("tenant_audit", "rag", "TRACE", 200)
             with self.assertRaises(CredentialError):
                 store.list_audit_events(limit=1001)
+        finally:
+            store.close()
+
+    def test_audit_event_count_is_bounded_per_tenant(self):
+        store = TenantCredentialStore(":memory:", "hmac-secret-that-is-at-least-32-characters")
+        try:
+            with patch("tenant_credentials._MAX_AUDIT_EVENTS_PER_TENANT", 2):
+                for method in ("GET", "POST", "DELETE"):
+                    store.record_audit_event("tenant_bounded", "rag", method, 200)
+            events = store.list_audit_events("tenant_bounded")
+            self.assertEqual(len(events), 2)
+            self.assertEqual([item["method"] for item in events], ["DELETE", "POST"])
         finally:
             store.close()
 
