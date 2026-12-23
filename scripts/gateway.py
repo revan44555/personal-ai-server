@@ -250,8 +250,7 @@ def create_gateway_app(
                     "inference" if is_api else
                     "tools" if is_tool else
                     "rag" if is_rag else
-                    "skills" if is_skills else
-                    "monitoring"
+                    "skills"
                 )
                 try:
                     await asyncio.to_thread(
