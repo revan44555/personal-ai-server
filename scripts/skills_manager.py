@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import stat
 import zipfile
@@ -135,9 +136,16 @@ def _read_skill(path: Path, *, require_folder_match: bool = True) -> tuple[dict[
 
 
 class SkillsManager:
-    def __init__(self, root: str | Path):
-        self.root = Path(root).expanduser().resolve()
-        self.root.mkdir(parents=True, exist_ok=True)
+    def __init__(self, root: str | Path, *, private: bool = False):
+        root_path = Path(root).expanduser()
+        if private and root_path.is_symlink():
+            raise SkillError("Private Skills directory must not be a symbolic link.")
+        root_path.mkdir(parents=True, exist_ok=True, mode=0o700 if private else 0o777)
+        if private:
+            if root_path.is_symlink():
+                raise SkillError("Private Skills directory must not be a symbolic link.")
+            os.chmod(root_path, 0o700)
+        self.root = root_path.resolve()
 
     def list_skills(self) -> list[dict[str, Any]]:
         result = []
