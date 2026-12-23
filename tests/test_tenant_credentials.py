@@ -34,10 +34,13 @@ class TenantCredentialStoreTests(unittest.TestCase):
             path = Path(directory) / "credentials.sqlite3"
             first = TenantCredentialStore(path, "hmac-secret-that-is-at-least-32-characters")
             created = first.create("tenant_beta")
+            first.record_usage("tenant_beta", "inference")
             first.close()
             second = TenantCredentialStore(path, "hmac-secret-that-is-at-least-32-characters")
             try:
                 self.assertEqual(second.authenticate("Bearer " + created["api_key"]), "tenant_beta")
+                usage = second.usage_summary("tenant_beta")
+                self.assertEqual(usage[0]["request_count"], 1)
             finally:
                 second.close()
 
