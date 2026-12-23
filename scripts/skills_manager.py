@@ -288,23 +288,33 @@ class SkillsManager:
             if len(body) > _MAX_BODY_CONTEXT:
                 body = body[:_MAX_BODY_CONTEXT] + "\\n\\n[Skill instructions truncated to fit the model context.]"
             references = []
+            candidates = []
+            root_markdown = [
+                item for item in folder.glob("*.md")
+                if item.name.lower() not in {"skill.md", "readme.md", "license.md"}
+            ]
             ref_dir = folder / "references"
+            reference_files = root_markdown[:]
             if ref_dir.is_dir() and not ref_dir.is_symlink():
-                candidates = []
-                for ref_file in ref_dir.glob("*.md"):
-                    if ref_file.is_file() and not ref_file.is_symlink():
-                        text = ref_file.read_text(encoding="utf-8", errors="replace")
-                        ref_terms = set(re.findall(r"[a-z0-9]{2,}", (ref_file.name + " " + text[:4000]).lower()))
-                        relevance = len(words & ref_terms)
-                        candidates.append((relevance, ref_file.name, text))
-                candidates.sort(key=lambda item: (-item[0], item[1]))
-                remaining = _MAX_REFERENCE_CONTEXT
-                for _, filename, text in candidates[:2]:
-                    if remaining <= 0:
-                        break
-                    excerpt = text[:remaining]
-                    references.append({"path": "references/" + filename, "content": excerpt})
-                    remaining -= len(excerpt)
+                reference_files.extend(ref_dir.glob("*.md"))
+            for ref_file in sorted(set(reference_files)):
+                if ref_file.is_file() and not ref_file.is_symlink():
+                    text = ref_file.read_text(encoding="utf-8", errors="replace")
+                    ref_terms = set(re.findall(
+                        r"[a-z0-9\u00c0-\u02af\u0400-\u04ff]{2,}",
+                        (ref_file.name + " " + text[:4000]).lower(),
+                    ))
+                    relevance = len(words & ref_terms)
+                    relative_name = ref_file.relative_to(folder).as_posix()
+                    candidates.append((relevance, relative_name, text))
+            candidates.sort(key=lambda item: (-item[0], item[1]))
+            remaining = _MAX_REFERENCE_CONTEXT
+            for _, filename, text in candidates[:2]:
+                if remaining <= 0:
+                    break
+                excerpt = text[:remaining]
+                references.append({"path": filename, "content": excerpt})
+                remaining -= len(excerpt)
             activated.append({
                 "name": metadata["name"], "description": metadata["description"],
                 "instructions": body, "references": references,
