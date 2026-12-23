@@ -27,7 +27,6 @@ def build_server_args(cfg: dict, server: str | Path, model: str | Path,
         "--jinja", "--reasoning", "off",
     ]
     if web_dir and (Path(web_dir) / "index.html").is_file():
-        # With an API key set, only "/" (index.html) is public, so the UI is one file.
         args += ["--path", str(web_dir)]
     if api_key_file:
         args += ["--api-key-file", str(api_key_file)]
@@ -68,6 +67,7 @@ class LlamaServer:
         self.on_stop: list[Callable[[], None]] = []
         self._log = None
         self._timer: threading.Timer | None = None
+        self._stop_lock = threading.RLock()
 
     def running(self) -> bool:
         return self.process is not None and self.process.poll() is None
@@ -80,7 +80,6 @@ class LlamaServer:
             raise RuntimeError(f"Port {self.cfg['port']} is already in use; stop the old server first.")
         self.key_file.unlink(missing_ok=True)
         if self.api_key:
-            # Created with 0600 from the start, so the key is never world-readable.
             fd = os.open(self.key_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 handle.write(self.api_key + "\n")
@@ -131,18 +130,33 @@ class LlamaServer:
         return self.log_path.read_text(errors="ignore")[-limit:] if self.log_path.is_file() else ""
 
     def stop(self) -> None:
-        """Safe to call more than once. Also cancels the timer of this instance."""
-        self._cancel_timer()
-        hooks, self.on_stop = self.on_stop, []
-        for hook in hooks:
-            hook()
-        if self.running():
-            self.process.terminate()
+        """Idempotently stop hooks/process and always release key/log resources.
+
+        A failing cleanup hook must never prevent the API process from being stopped
+        or its API-key file from being removed.
+        """
+        with self._stop_lock:
+            self._cancel_timer()
+            hooks, self.on_stop = self.on_stop, []
+            for hook in hooks:
+                try:
+                    hook()
+                except Exception as exc:
+                    print(f"Cleanup hook failed ({getattr(hook, '__name__', 'hook')}): {exc}")
+
+            process = self.process
             try:
-                self.process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait(timeout=5)
-        self.key_file.unlink(missing_ok=True)
-        if self._log is not None and not self._log.closed:
-            self._log.close()
+                if process is not None and process.poll() is None:
+                    try:
+                        process.terminate()
+                    except ProcessLookupError:
+                        pass
+                    try:
+                        process.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=5)
+            finally:
+                self.key_file.unlink(missing_ok=True)
+                if self._log is not None and not self._log.closed:
+                    self._log.close()

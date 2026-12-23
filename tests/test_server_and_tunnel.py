@@ -30,6 +30,9 @@ class FakeProcess:
     def wait(self, timeout=None):
         return 0
 
+    def kill(self):
+        self.alive = False
+
 
 class ServerTests(unittest.TestCase):
     def make(self, tmp, key="secret-key"):
@@ -64,6 +67,17 @@ class ServerTests(unittest.TestCase):
             instance.stop()
             instance.stop()
             self.assertEqual(calls, [1])
+
+    def test_failing_stop_hook_does_not_skip_process_or_secret_cleanup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            instance = self.make(tmp)
+            self.start(instance)
+            process = instance.process
+            instance.on_stop.append(lambda: (_ for _ in ()).throw(RuntimeError("hook failed")))
+            instance.stop()
+            self.assertFalse(process.alive)
+            self.assertFalse(instance.key_file.exists())
+            self.assertTrue(instance._log.closed)
 
     def test_stopping_cancels_the_timer(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -138,7 +152,7 @@ class NgrokTests(unittest.TestCase):
         with mock.patch.object(tunnel.NgrokTunnel, "_load", return_value=sdk), \
              mock.patch.object(tunnel, "require_auth") as guard:
             opened = tunnel.open_tunnel("http://local", "key", "m", "/tmp", ngrok_token="t")
-            self.assertEqual(guard.call_count, 2)  # local first, then the public address
+            self.assertEqual(guard.call_count, 2)
             sdk.forward.assert_called_once_with("http://local", authtoken="t")
             opened.stop()
             opened.stop()
