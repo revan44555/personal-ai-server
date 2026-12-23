@@ -1,17 +1,16 @@
 # Multi-tenant isolation design
 
-Status: **design only; not implemented**.
+Status: **partially implemented; opt-in static tenant mode**.
 
-The current gateway has one shared Bearer key and one shared RAG/Skills store. Do not expose it to mutually untrusted users as a multi-tenant service. This document defines the minimum implementation sequence before that deployment model can be supported.
+The gateway supports tenant credentials through `TENANT_API_KEYS_JSON` or the `tenant_api_keys` argument. Tenant identity is derived from the matched bearer key, and RAG documents, Skills directories, and rate-limit buckets are tenant-scoped. The default remains the legacy shared-key mode. This is not yet a complete production multi-tenant account service; the remaining work is listed below.
 
 ## 1. Identity and authentication
 
-- Introduce a credential registry backed by a secret manager or a private database table. Never store raw API keys.
-- Generate high-entropy per-user keys and store only a keyed HMAC digest. Compare digests in constant time.
-- Resolve the credential to an immutable internal `tenant_id` in gateway middleware.
-- Never accept `tenant_id`, `owner_id`, or equivalent ownership claims from request JSON, query parameters, or headers supplied by the caller.
-- Support key revocation, rotation with a bounded overlap window, and per-tenant rate limits.
-- Keep the current single-key mode explicitly marked as single-operator compatibility mode. Do not silently interpret one shared key as multiple tenants.
+- **Implemented:** load a static JSON map from deployment secrets; each bearer key must be at least 32 characters and map to a unique, non-reserved tenant ID.
+- **Implemented:** derive `tenant_id` in gateway middleware from the matched bearer credential; compare the supplied authorization value using constant-time comparison.
+- **Implemented:** reject caller-supplied tenant ownership fields in the RAG upload/search request schemas.
+- **Not implemented:** persistent credential registry, digest-at-rest credential storage, self-service provisioning, revocation API, or bounded key-rotation overlap. Replace the static environment map with a managed identity service before production account lifecycle is required.
+- The legacy single-key mode remains available when `TENANT_API_KEYS_JSON` is absent. When the map is configured, the legacy shared key is not accepted for protected routes.
 
 ## 2. RAG schema migration
 
@@ -25,63 +24,24 @@ CREATE INDEX idx_documents_tenant_sha
     ON documents(tenant_id, sha256);
 ```
 
-The final schema must enforce non-null tenant ownership for all tenant-mode records. A global `UNIQUE(sha256)` constraint must be replaced with tenant-scoped deduplication, such as `UNIQUE(tenant_id, sha256)`. Existing records must not be assigned to an arbitrary tenant.
+**Implemented:** the store adds `tenant_id TEXT NOT NULL DEFAULT 'legacy'` to existing databases, creates tenant-scoped indexes, and assigns pre-existing rows to `legacy`. New content digests are namespaced by tenant before being stored, so identical content in different tenants does not collide. New databases use a unique index on `(tenant_id, sha256)`. On upgraded databases, SQLite's previous global unique constraint may remain; tenant-namespaced digests preserve separate tenant uploads without rebuilding that table.
 
-Migration policy:
-
-1. Back up the database and verify the backup can be restored.
-2. Run migration in an explicit maintenance mode with writes disabled.
-3. Preserve existing documents under a dedicated legacy-owner identity, or require an operator to explicitly assign/export/delete them. Never make legacy documents visible to every newly created tenant.
-4. Rebuild constraints and indexes transactionally where SQLite permits; use a versioned migration table.
-5. Verify document and chunk counts, FTS row mappings, embeddings, and checksums before enabling writes.
-6. Keep a tested rollback/restore procedure. Do not rely on copying only the main SQLite file while WAL is active.
+**Not yet implemented:** a versioned migration ledger, a maintenance-mode migration command, automated backup verification, or a documented rollback tool. Back up the SQLite database safely before first tenant-mode startup, accounting for WAL/SHM state, and verify restore separately.
 
 ## 3. Mandatory store API changes
 
-Every data operation must require a trusted tenant identity:
-
-- `add_document(tenant_id, name, text)`
-- `list_documents(tenant_id)`
-- `delete_document(tenant_id, document_id)`
-- `search(tenant_id, query, limit)`
-
-Every SQL path must include tenant scoping, including duplicate detection, count limits, list, search, update, and delete. Dense-vector candidate generation and FTS candidate generation must both be tenant-scoped before ranking. A post-filter after global retrieval is insufficient because it can leak document metadata and distort ranking.
-
-Use a composite identity for document references where appropriate. An unguessable document UUID is not authorization: every read and delete must still check the tenant.
+Implemented store methods accept a trusted `tenant_id` keyword (defaulting to `legacy` for backward compatibility): `add_document`, `list_documents`, `delete_document`, and `search`. Duplicate detection, per-tenant document counts, document listing, vector candidates, FTS candidates, and deletion are tenant-scoped before results are returned. Gateway handlers pass only the identity set by authentication middleware. An unguessable document UUID is not authorization: delete still checks tenant ownership.
 
 ## 4. Skills, uploads, and other state
 
-- Store imported Skills in tenant-specific directories or object-storage prefixes with server-derived paths.
-- Scope list, enable/disable, import, export, and delete to the authenticated tenant.
-- Do not let a tenant choose filesystem paths.
-- Apply the same tenant scope to upload staging, conversation history, caches, exports, background jobs, and audit records.
-- Avoid global caches keyed only by document ID, filename, query, or content hash.
+- **Implemented:** Skills list, activation, enable/disable, import, recommended install, export, and delete operate on a server-derived tenant-specific directory in tenant mode.
+- **Implemented:** document uploads, including ZIP members, are indexed using the authenticated tenant identity.
+- **Not implemented:** server-side conversation history, tenant-scoped audit records, background jobs, or any future shared cache policy. Review each new server-side state feature before exposing it to tenant mode.
 
 ## 5. Required negative tests
 
-Use two tenants, A and B, and seed distinct documents and Skills for each. Tests must prove:
-
-- A cannot list, search, read, export, update, or delete B's data.
-- B cannot list, search, read, export, update, or delete A's data.
-- A duplicate upload by A does not disclose B's document ID or name.
-- FTS and vector retrieval never return cross-tenant chunks.
-- Forged tenant IDs in body, query, and headers are ignored.
-- Revoked and rotated credentials behave as specified.
-- Rate-limit buckets and usage accounting are tenant-scoped.
-- Legacy records are not visible to a new tenant after migration.
-
-Run these tests against the real SQLite schema and gateway middleware, not only mocked stores.
+Current tests cover two-tenant RAG list/search/delete/deduplication, legacy-row migration, gateway credential selection, rejection of forged RAG tenant fields, and separate Skills import/enable state. Extend coverage to tenant export, Skills delete/activation, explicit FTS-only cases, key revocation/rotation when a registry exists, and persistent deployment storage. The real SQLite store tests and gateway middleware tests are run in CI.
 
 ## 6. Rollout gates
 
-Do not enable tenant mode until all of the following are complete:
-
-- Versioned schema migration and tested restore.
-- Credential registry, revocation, and key rotation.
-- Tenant-scoped RAG and Skills operations.
-- Tenant-scoped quotas, caches, and logs.
-- Cross-tenant negative integration tests.
-- A review of backup access, retention, deletion, and operational access.
-- An end-to-end deployment test with two independent credentials.
-
-Until then, the supported trust model remains one trusted operator using one shared API credential.
+Tenant mode is currently opt-in and suitable only where the implemented RAG/Skills isolation is sufficient. Before production use as a complete multi-tenant service, add a managed credential lifecycle, tested backup/restore and rollback, tenant-scoped inference/tool quotas and usage accounting, tenant-aware audit/monitoring, and an end-to-end persistent deployment test with independent credentials.
