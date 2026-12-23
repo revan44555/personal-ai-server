@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import math
 import os
 import re
@@ -110,7 +110,7 @@ class RAGStore:
     def _backup_before_tenant_migration(self) -> None:
         """Create a verified online backup before applying the first tenant migration."""
         try:
-            with sqlite3.connect(self.db_path, timeout=10) as connection:
+            with closing(sqlite3.connect(self.db_path, timeout=10)) as connection:
                 tables = {
                     row[0] for row in connection.execute(
                         "SELECT name FROM sqlite_master WHERE type='table'"
@@ -118,9 +118,6 @@ class RAGStore:
                 }
                 if "documents" not in tables:
                     return
-                columns = {
-                    row[1] for row in connection.execute("PRAGMA table_info(documents)")
-                }
                 version = 0
                 if "schema_migrations" in tables:
                     version = int(connection.execute(
@@ -194,11 +191,13 @@ class RAGStore:
             ).fetchone()[0]
             if current_version > 1:
                 raise RAGError("RAG database schema is newer than this application supports.")
+            columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(documents)")
+            }
+            if current_version >= 1 and "tenant_id" not in columns:
+                raise RAGError("RAG schema migration ledger does not match the documents table.")
             if current_version < 1:
-                columns = {
-                    row["name"]
-                    for row in connection.execute("PRAGMA table_info(documents)")
-                }
                 if "tenant_id" not in columns:
                     connection.execute(
                         "ALTER TABLE documents ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'legacy'"
