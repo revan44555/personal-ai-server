@@ -2,17 +2,18 @@
 
 This document describes the current security boundary of the repository. It is not a claim of production certification or a substitute for a deployment-specific threat assessment.
 
-## Supported trust model
+## Supported trust models
 
-The current gateway is designed for a **single trusted operator / single shared API credential** deployment.
+The default configuration remains **single trusted operator / single shared API credential**. An opt-in static tenant credential mode is also implemented for isolated RAG and Skills data.
 
-- The gateway requires one shared Bearer API key for inference, RAG, Skills, tools, and monitoring endpoints.
-- Rate limiting is keyed by a pseudonym derived from the client network address. It is not per-account or per-user quota enforcement.
-- All clients using the same gateway share one RAG database and one Skills directory.
-- There is no account system, tenant identity, per-user document ownership, or per-user deletion boundary.
-- Anyone who obtains the shared API key has the same application-level access as every other key holder.
+- Without `TENANT_API_KEYS_JSON`, one shared Bearer API key protects inference, RAG, Skills, tools, and monitoring endpoints. All clients share one RAG corpus and Skills directory.
+- With `TENANT_API_KEYS_JSON`, the gateway authenticates each configured bearer key and derives a tenant identity from that credential. RAG documents and retrieval, Skills directories, and rate-limit buckets are scoped to that tenant.
+- Tenant credentials must be at least 32 characters and map to unique tenant IDs. The reserved `legacy` identity cannot be assigned to a tenant credential.
+- Existing RAG records are migrated to the `legacy` identity and are not visible to newly configured tenant IDs.
+- The tenant credential map is static deployment configuration, not a persistent user/account registry. Key rotation requires updating the secret and restarting the gateway.
+- Inference, monitoring, and the upstream model remain shared. There is no tenant-scoped conversation history, audit console, self-service account lifecycle, or administrative revocation API.
 
-**Do not offer this deployment as a multi-user service for mutually untrusted users.** Network-level rate limiting does not create user isolation.
+Do not describe the service as a fully managed production multi-tenant platform. The tenant mode provides data separation for the listed RAG and Skills resources, but it does not provide complete account management or isolation of every shared service.
 
 ## Data and execution boundaries
 
@@ -38,20 +39,18 @@ Before exposing the gateway beyond a private test environment:
 7. Back up required data securely and test restoration. Do not assume an ephemeral notebook session is durable storage.
 8. Treat uploaded documents, retrieved passages, imported Skills, and tool results as untrusted input. Do not enable arbitrary code or shell execution based on their contents.
 
-## Required work before multi-user deployment
+## Remaining work before production multi-tenant deployment
 
-A multi-user deployment requires a deliberate tenant-isolation design, not just additional API keys. At minimum:
+The following controls are still required before treating this as a complete multi-tenant product:
 
-- Authenticate each user independently and derive the user identity from a verified credential, never from a request body field.
-- Add an immutable tenant/owner identifier to every document and chunk record.
-- Scope every RAG list, search, update, and delete operation to the authenticated owner.
-- Apply the same ownership checks to Skills, uploads, exports, and any future conversation history.
-- Prevent cross-tenant cache reuse and ensure logs do not disclose other users' data.
-- Add negative tests proving user A cannot list, search, read, export, update, or delete user B's data.
-- Define key rotation, account revocation, data retention, backup isolation, and migration behavior.
-- Run integration tests against a real multi-user configuration before describing the service as multi-tenant.
+- Replace the static deployment credential map with a persistent credential registry or identity provider, including revocation, rotation overlap, and administrative lifecycle controls.
+- Add tenant-scoped usage accounting and quotas for inference and tool execution; currently these services are shared.
+- Define tenant-aware monitoring and audit logs without exposing other tenants' activity.
+- Define retention, export, deletion, backup isolation, and tested disaster recovery procedures.
+- Add tenant scoping to any future server-side conversation history, caches, and background jobs before enabling those features.
+- Perform deployment-level security review and integration tests with two independent credentials and persistent storage.
 
-Until these controls exist and are tested, retain the single-operator trust model above.
+Until those controls exist, use tenant mode only where its documented RAG and Skills isolation boundaries are sufficient.
 
 ## Reporting a vulnerability
 
