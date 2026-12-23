@@ -134,7 +134,7 @@ The authenticated gateway exposes a local hybrid retrieval store:
 | POST | /rag/search | Hybrid vector + FTS5 retrieval |
 | DELETE | /rag/documents/{document_id} | Remove a document and its chunks |
 
-Document upload JSON is `{"name":"notes.md","text":"..."}`; search JSON is `{"query":"...","limit":5}`. Upload is limited to 250,000 characters, 200 documents, and 250 chunks per document. Search returns at most 8 passages. All RAG routes require the same Bearer API key as /v1.
+Document upload accepts either legacy text JSON `{"name":"notes.md","text":"..."}` or binary-safe JSON `{"name":"notes.pdf","content_base64":"..."}`; the web UI uses `content_base64` for all selected files. Binary uploads support .txt, .md, .csv, .pdf, .docx, and .xlsx (250 KB per file), plus .zip (1 MB compressed). ZIP members are indexed as separate documents. Search JSON is `{"query":"...","limit":5}`. The knowledge base is limited to 200 documents and 250 chunks per document. Search returns at most 8 passages. All RAG routes require the same Bearer API key as /v1.
 
 The embedding model is the pinned `intfloat/multilingual-e5-small` ONNX snapshot (384 dimensions, 512-token limit). The first indexing/search operation downloads about 470 MB of ONNX weights and verifies the model and tokenizer SHA-256 values. Cache location defaults to `data/embedding-models`; set `RAG_MODEL_CACHE` to override. SQLite location defaults to `data/knowledge.sqlite3`; set `RAG_DB_PATH` to override.
 
