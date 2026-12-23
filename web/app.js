@@ -307,6 +307,20 @@ async function refreshRagDocuments() {
   }
 }
 
+function monitoringCard(label, value, detail = "", percent = null) {
+  const card = el("section", "monitor-card");
+  card.append(el("div", "monitor-label", label));
+  card.append(el("strong", "monitor-value", value));
+  if (detail) card.append(el("small", "monitor-detail", detail));
+  if (Number.isFinite(percent)) {
+    const progress = el("progress", "monitor-progress");
+    progress.max = 100;
+    progress.value = Math.max(0, Math.min(100, percent));
+    progress.setAttribute("aria-label", label + " istifadəsi");
+    card.append(progress);
+  }
+  return card;
+}
 async function refreshMonitoring() {
   const output = $("monitor-output");
   output.textContent = "Monitorinq məlumatı yüklənir…";
@@ -314,44 +328,46 @@ async function refreshMonitoring() {
     const response = await fetch("/monitoring", {headers: headers()});
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || "Monitorinq sorğusu uğursuz oldu.");
-    const lines = [];
-    if (payload.gpus?.available) {
+    output.replaceChildren();
+    let count = 0;
+    const add = (...args) => { output.append(monitoringCard(...args)); count++; };
+    if (payload.gpus?.available && Array.isArray(payload.gpus.devices)) {
       for (const gpu of payload.gpus.devices) {
-        const memory = gpu.memory_used_mib == null || gpu.memory_total_mib == null
-          ? "VRAM: n/a"
-          : "VRAM: " + gpu.memory_used_mib + "/" + gpu.memory_total_mib + " MiB";
-        lines.push(
-          "GPU " + gpu.index + " · " + gpu.name +
-          " · yük " + (gpu.utilization_gpu_percent ?? "n/a") + "%" +
-          " · " + memory +
-          " · temperatur " + (gpu.temperature_celsius ?? "n/a") + " °C"
-        );
+        const used = gpu.memory_used_mib, total = gpu.memory_total_mib;
+        const vramPct = Number.isFinite(used) && Number.isFinite(total) && total > 0 ? used / total * 100 : null;
+        add("GPU " + gpu.index + " · " + gpu.name, Number.isFinite(gpu.utilization_gpu_percent) ? gpu.utilization_gpu_percent + "%" : "n/a",
+          "GPU yüklənməsi", gpu.utilization_gpu_percent);
+        add("VRAM", Number.isFinite(vramPct) ? vramPct.toFixed(1) + "%" : "n/a",
+          Number.isFinite(used) && Number.isFinite(total) ? used + " / " + total + " MiB" : "Yaddaş məlumatı yoxdur", vramPct);
+        add("Temperatur", Number.isFinite(gpu.temperature_celsius) ? gpu.temperature_celsius + " °C" : "n/a", gpu.name);
       }
     } else {
-      lines.push("GPU: " + (payload.gpus?.error || "məlumat yoxdur"));
+      add("GPU", "Məlumat yoxdur", payload.gpus?.error || "GPU göstəriciləri əlçatan deyil.");
     }
     const metrics = payload.llama || {};
-    const show = key => Number.isFinite(metrics[key]) ? metrics[key].toFixed(1) : "n/a";
-    lines.push(
-      "Prompt sürəti: " + show("llamacpp:prompt_tokens_seconds") + " token/s",
-      "Generation sürəti: " + show("llamacpp:predicted_tokens_seconds") + " token/s",
-      "Aktiv sorğular: " + show("llamacpp:requests_processing"),
-      "Gözləyən sorğular: " + show("llamacpp:requests_deferred"),
-      "Maksimum kontekst istifadəsi: " + show("llamacpp:n_tokens_max") + " token"
-    );
-    if (Number.isFinite(metrics["llamacpp:kv_cache_usage_ratio"])) {
-      lines.push("KV cache: " + (metrics["llamacpp:kv_cache_usage_ratio"] * 100).toFixed(1) + "%");
-    }
+    const metricValue = key => Number.isFinite(metrics[key]) ? metrics[key] : null;
+    const promptRate = metricValue("llamacpp:prompt_tokens_seconds");
+    const generationRate = metricValue("llamacpp:predicted_tokens_seconds");
+    const processing = metricValue("llamacpp:requests_processing");
+    const deferred = metricValue("llamacpp:requests_deferred");
+    const kv = metricValue("llamacpp:kv_cache_usage_ratio");
+    add("Prompt sürəti", promptRate == null ? "n/a" : promptRate.toFixed(1) + " token/s");
+    add("Generation sürəti", generationRate == null ? "n/a" : generationRate.toFixed(1) + " token/s");
+    add("Aktiv sorğular", processing == null ? "n/a" : String(processing));
+    add("Gözləyən sorğular", deferred == null ? "n/a" : String(deferred));
+    if (kv != null) add("KV cache", (kv * 100).toFixed(1) + "%", "", kv * 100);
     const system = payload.system || {};
-    if (system.ram_total_mib != null) {
-      lines.push("RAM: " + system.ram_used_mib + "/" + system.ram_total_mib + " MiB");
+    if (Number.isFinite(system.ram_total_mib) && system.ram_total_mib > 0) {
+      const ramPct = system.ram_used_mib / system.ram_total_mib * 100;
+      add("RAM istifadəsi", ramPct.toFixed(1) + "%",
+        system.ram_used_mib + " / " + system.ram_total_mib + " MiB", ramPct);
     }
-    if (system.disk_free_gib != null) lines.push("Boş disk: " + system.disk_free_gib + " GiB");
-    if (!payload.metrics_available) lines.push("llama.cpp /metrics endpoint-i əlçatan deyil.");
-    lines.push("Yenilənmə: " + new Date(payload.timestamp).toLocaleString());
-    output.textContent = lines.join("\n");
+    if (Number.isFinite(system.disk_free_gib)) add("Boş disk", system.disk_free_gib + " GiB");
+    if (!payload.metrics_available) add("llama.cpp", "Metrics əlçatan deyil", "llama-server /metrics endpoint-i cavab vermədi.");
+    if (!count) output.append(el("p", "monitor-empty", "Monitorinq məlumatı mövcud deyil."));
+    output.append(el("p", "monitor-updated", "Son yenilənmə: " + new Date(payload.timestamp).toLocaleString()));
   } catch (error) {
-    output.textContent = error.message;
+    output.replaceChildren(el("p", "monitor-error", error.message || "Monitorinq xətası."));
   }
 }
 
