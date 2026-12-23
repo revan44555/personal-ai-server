@@ -34,6 +34,13 @@ _MAX_FILES = 80
 _MAX_SKILLS = 100
 _MAX_BODY_CONTEXT = 12_000
 _MAX_REFERENCE_CONTEXT = 6_000
+def _tokens(value: str) -> set[str]:
+    return set(re.findall(
+        r"[a-z0-9\\u00c0-\\u02af\\u0400-\\u04ff]{2,}",
+        value.lower(),
+    ))
+
+
 _SKILL_ALIASES = {
     "pdf": {"pdf", "sənəd", "sənədlər", "pdf-i", "pdfdə"},
     "docx": {"docx", "word", "sənəd", "hesabat", "məktub"},
@@ -412,20 +419,28 @@ class SkillsManager:
     def activate(self, query: str, *, limit: int = 2) -> dict[str, Any]:
         """Select enabled skills by lightweight lexical relevance and load their instructions."""
         query = (query or "")[:4000]
-        words = set(re.findall(r"[a-z0-9\u00c0-\u02af\u0400-\u04ff]{2,}", query.lower()))
+        query_lower = query.lower()
+        words = _tokens(query)
         ranked = []
         for item in self.list_skills():
             if not item["enabled"]:
                 continue
-            searchable = (item["name"] + " " + item["description"]).lower()
-            terms = set(re.findall(r"[a-z0-9\u00c0-\u02af\u0400-\u04ff]{2,}", searchable))
-            terms.update(_SKILL_ALIASES.get(item["name"], set()))
-            score = len(words & terms)
+            name = item["name"]
+            name_terms = _tokens(name.replace("-", " "))
+            description_terms = _tokens(item["description"])
+            alias_terms = set()
+            for alias in _SKILL_ALIASES.get(name, set()):
+                alias_terms.update(_tokens(alias))
+            name_score = 5 * len(words & name_terms)
+            description_score = 2 * len(words & description_terms)
+            alias_score = len(words & alias_terms)
+            phrase_score = 4 if name.replace("-", " ") in query_lower else 0
+            score = name_score + description_score + alias_score + phrase_score
             if score:
-                ranked.append((score, item["name"]))
-        ranked.sort(key=lambda item: (-item[0], item[1]))
+                ranked.append((score, name_score, name))
+        ranked.sort(key=lambda item: (-item[0], -item[1], item[2]))
         activated = []
-        for _, name in ranked[:max(1, min(limit, 3))]:
+        for _, _, name in ranked[:max(1, min(limit, 3))]:
             folder = self._folder(name)
             metadata, body = _read_skill(folder)
             if len(body) > _MAX_BODY_CONTEXT:
@@ -447,7 +462,7 @@ class SkillsManager:
                         r"[a-z0-9\u00c0-\u02af\u0400-\u04ff]{2,}",
                         (ref_file.name + " " + text[:4000]).lower(),
                     ))
-                    relevance = len(words & ref_terms)
+                    relevance = 2 * len(words & ref_terms)
                     relative_name = ref_file.relative_to(folder).as_posix()
                     candidates.append((relevance, relative_name, text))
             candidates.sort(key=lambda item: (-item[0], item[1]))
