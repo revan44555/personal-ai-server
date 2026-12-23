@@ -54,6 +54,26 @@ class TenantCredentialCLITests(unittest.TestCase):
             finally:
                 verify.close()
 
+            imported_token = "existing-static-map-key-0123456789abcdef"
+            env["TENANT_API_KEYS_JSON"] = json.dumps({
+                imported_token: "tenant_migrated",
+            })
+            imported = run("import-env")
+            self.assertEqual(imported.returncode, 0, imported.stderr)
+            self.assertNotIn(imported_token, imported.stdout)
+            self.assertIn('"imported_count": 1', imported.stdout)
+            repeated = run("import-env")
+            self.assertEqual(repeated.returncode, 0, repeated.stderr)
+            self.assertIn('"already_present_count": 1', repeated.stdout)
+            verify_import = TenantCredentialStore(db_path, env["TENANT_CREDENTIAL_HMAC_KEY"])
+            try:
+                self.assertEqual(
+                    verify_import.authenticate("Bearer " + imported_token),
+                    "tenant_migrated",
+                )
+            finally:
+                verify_import.close()
+
 
 if __name__ == "__main__":
     unittest.main()
