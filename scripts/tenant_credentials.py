@@ -17,6 +17,7 @@ from typing import Any
 
 _TENANT_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _MIN_TOKEN_LENGTH = 32
+_MAX_AUDIT_EVENTS_PER_TENANT = 100_000
 
 
 class CredentialError(ValueError):
@@ -94,6 +95,10 @@ class TenantCredentialStore:
         self._db.execute(
             "CREATE INDEX IF NOT EXISTS idx_tenant_audit_tenant_time "
             "ON tenant_audit_events(tenant_id, occurred_at)"
+        )
+        self._db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_tenant_audit_tenant_id "
+            "ON tenant_audit_events(tenant_id, event_id)"
         )
         self._db.commit()
         if self.path != ":memory:":
@@ -329,6 +334,16 @@ class TenantCredentialStore:
                 self._db.execute(
                     "DELETE FROM tenant_audit_events WHERE occurred_at < ?",
                     (cutoff,),
+                )
+                self._db.execute(
+                    """DELETE FROM tenant_audit_events
+                       WHERE tenant_id=? AND event_id < COALESCE((
+                           SELECT event_id FROM tenant_audit_events
+                           WHERE tenant_id=?
+                           ORDER BY event_id DESC
+                           LIMIT 1 OFFSET ?
+                       ), 0)""",
+                    (tenant_id, tenant_id, _MAX_AUDIT_EVENTS_PER_TENANT - 1),
                 )
                 self._db.commit()
             except Exception:
