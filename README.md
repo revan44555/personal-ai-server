@@ -30,7 +30,8 @@ Gemma 4 E4B modelini ücretsiz bir **Kaggle** (veya Google Colab) GPU'sunda çal
 - **Hazır roller:** Ümumi, Tərcüməçi, Kod köməkçisi, Xülasəçi
 - **Dosya ekleme (+):** metin ve kod dosyaları (toplam 32.000 karakter)
 - Kayıtlı sohbetler, durdur, yeniden üret, kopyala, dışa aktar
-- Açık/koyu tema; sohbetler yalnızca senin tarayıcında saklanır
+- Açık/koyu/teal tema; ilk açılışta nümunə sorğular və son söhbətlər
+- API açarı yalnızca açık sekmenin belleğinde tutulur; tarayıcı depolamasına yazılmaz. Sayfa yenilenince yeniden girilmelidir.
 
 ## Başka programlara bağlama
 
