@@ -18,6 +18,7 @@ from aiohttp.test_utils import TestClient, TestServer
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from gateway import GatewayProxy, TokenBucketLimiter, create_gateway_app
 from rate_limiter import SQLiteTokenBucketLimiter
+from skills_manager import SkillsManager
 
 
 class FakeClock:
@@ -245,11 +246,13 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 return False
 
         rag = TenantRAG()
+        skills_temp = tempfile.TemporaryDirectory()
         app = create_gateway_app(
             str(self.upstream.make_url("/")).rstrip("/"),
             "rate-limit-secret",
             rate_limit_db_path=":memory:",
             rag_store=rag,
+            skills_manager=SkillsManager(Path(skills_temp.name) / "skills"),
             tenant_api_keys={"alpha-secret-0123456789abcdef0123456789abcdef": "alpha", "beta-secret-0123456789abcdef0123456789abcdef": "beta"},
         )
         client = TestClient(TestServer(app))
@@ -280,8 +283,39 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 "/rag/documents", headers={"Authorization": "Bearer test-secret"},
             )
             self.assertEqual(rejected.status, 401)
+            def make_skill_archive(instructions):
+                archive = io.BytesIO()
+                skill = (
+                    "---\\nname: demo\\ndescription: Tenant demo skill\\nlicense: MIT\\n---\\n"
+                    "# Instructions\\n\\n" + instructions
+                )
+                with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as bundle:
+                    bundle.writestr("demo/SKILL.md", skill)
+                return archive.getvalue()
+
+            alpha_import = await client.post(
+                "/skills/import-zip", data=make_skill_archive("Alpha private workflow."),
+                headers=alpha_headers,
+            )
+            self.assertEqual(alpha_import.status, 201)
+            beta_skills = await client.get("/skills", headers=beta_headers)
+            self.assertEqual((await beta_skills.json())["skills"], [])
+            beta_import = await client.post(
+                "/skills/import-zip", data=make_skill_archive("Beta private workflow."),
+                headers=beta_headers,
+            )
+            self.assertEqual(beta_import.status, 201)
+            disabled = await client.patch(
+                "/skills/demo", json={"enabled": False}, headers=alpha_headers,
+            )
+            self.assertEqual(disabled.status, 200)
+            alpha_skills = await client.get("/skills", headers=alpha_headers)
+            beta_skills = await client.get("/skills", headers=beta_headers)
+            self.assertFalse((await alpha_skills.json())["skills"][0]["enabled"])
+            self.assertTrue((await beta_skills.json())["skills"][0]["enabled"])
         finally:
             await client.close()
+            skills_temp.cleanup()
 
     async def test_tenant_credentials_load_from_environment_and_replace_legacy_key(self):
         class EmptyRAG:
