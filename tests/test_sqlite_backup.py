@@ -58,6 +58,28 @@ class SQLiteBackupTests(unittest.TestCase):
             with self.assertRaises(BackupError):
                 copy_sqlite_database(alias, root / "other.sqlite3")
 
+    def test_restore_replaces_existing_database_when_safe(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "backup.sqlite3"
+            destination = root / "live.sqlite3"
+            with sqlite3.connect(source) as connection:
+                connection.execute("CREATE TABLE restored_data (value TEXT)")
+                connection.execute("INSERT INTO restored_data VALUES ('from-backup')")
+            with sqlite3.connect(destination) as connection:
+                connection.execute("CREATE TABLE old_data (value TEXT)")
+            copy_sqlite_database(source, destination, replace=True)
+            with sqlite3.connect(destination) as connection:
+                self.assertEqual(
+                    connection.execute("SELECT value FROM restored_data").fetchone()[0],
+                    "from-backup",
+                )
+                self.assertIsNone(
+                    connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' AND name='old_data'"
+                    ).fetchone()
+                )
+
     def test_restore_refuses_to_replace_database_with_wal_sidecars(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
