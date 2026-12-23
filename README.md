@@ -88,7 +88,7 @@ Bilmen gerekenler:
 | Notebook "retrying with 8192" diyor | GPU belleği yetmemiş olabilir; küçük bağlamla çalışmaya devam eder. |
 | Sunucu kapandı | 55 dakika dolmuş olabilir; sunucu hücresini yeniden çalıştır. |
 
-Public Kaggle gateway: /v1/* is Bearer-key protected; default limit is 20 requests/minute per client IP, request bodies are capped at 2 MiB, and up to two upstream requests are active at once. Rate-limit counters are in-memory and reset with the notebook session.
+Public gateway: protected API routes require the Bearer key; the default limit is 20 requests/minute per client IP. Token buckets are stored in `data/rate_limits.sqlite3` (override with `RATE_LIMIT_DB_PATH`), survive gateway restarts while that storage persists, and store keyed HMAC digests rather than raw client IPs. The SQLite file is created with owner-only permissions. Request bodies are capped at 2 MiB, and up to two upstream requests are active at once. On ephemeral Kaggle sessions, the database is lost when the session storage is discarded; mount persistent storage and set `RATE_LIMIT_DB_PATH` if limits must survive session replacement.
 
 ## Runtime cache integrity
 
