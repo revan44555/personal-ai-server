@@ -115,7 +115,13 @@ class TenantCredentialStore:
                 "WHERE token_digest=? AND revoked_at IS NULL",
                 (digest,),
             ).fetchone()
-        return str(row[0]) if row else None
+        if row is None:
+            return None
+        try:
+            self._validate_tenant(str(row[0]))
+        except CredentialError:
+            return None
+        return str(row[0])
 
     def revoke(self, credential_id: str) -> bool:
         if not isinstance(credential_id, str) or not re.fullmatch(r"[0-9a-f]{32}", credential_id):
