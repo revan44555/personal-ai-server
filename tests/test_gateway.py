@@ -309,6 +309,11 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 headers=beta_headers,
             )
             self.assertEqual(beta_import.status, 201)
+            tenant_skills_root = Path(skills_temp.name) / "skills" / "tenants"
+            self.assertEqual(stat.S_IMODE(tenant_skills_root.stat().st_mode), 0o700)
+            self.assertEqual(
+                stat.S_IMODE((tenant_skills_root / "alpha").stat().st_mode), 0o700,
+            )
             disabled = await client.patch(
                 "/skills/demo", json={"enabled": False}, headers=alpha_headers,
             )
