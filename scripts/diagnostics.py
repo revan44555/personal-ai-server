@@ -27,7 +27,9 @@ def read_tool_calls(lines) -> list[dict]:
             raise RuntimeError(str(data["error"].get("message", data["error"])))
         for choice in data.get("choices") or []:
             for part in choice.get("delta", {}).get("tool_calls") or []:
-                call = calls.setdefault(part.get("index", 0), {"name": "", "arguments": ""})
+                call = calls.setdefault(part.get("index", 0), {"id": "", "name": "", "arguments": ""})
+                if part.get("id"):
+                    call["id"] += part["id"]
                 function = part.get("function") or {}
                 call["name"] += function.get("name") or ""
                 call["arguments"] += function.get("arguments") or ""
@@ -52,9 +54,23 @@ def check_tool_calling(base_url: str, headers: dict, model: str, tool_choice: st
             return False, f"unknown tool name: {calls[0]['name']!r}"
         arguments = json.loads(calls[0]["arguments"])
         city = arguments.get("city") if isinstance(arguments, dict) else None
-        if not isinstance(city, str) or not city.strip():
-            return False, f"missing 'city' argument: {calls[0]['arguments'][:200]!r}"
-        return True, f"get_weather(city={city!r})"
+        if not isinstance(city, str) or not city.strip() or not calls[0]["id"]:
+            return False, f"missing tool id or city argument: {calls[0]['arguments'][:200]!r}"
+        executed = requests.post(
+            base_url.rstrip("/") + "/tools/execute",
+            headers=headers,
+            json={
+                "tool_call_id": calls[0]["id"],
+                "name": calls[0]["name"],
+                "arguments": calls[0]["arguments"],
+            },
+            timeout=30,
+        )
+        executed.raise_for_status()
+        result = executed.json().get("result")
+        if not isinstance(result, dict):
+            return False, "tool executor returned an invalid result"
+        return True, f"get_weather(city={city!r}) executed successfully"
     except (requests.RequestException, RuntimeError, ValueError, AttributeError) as exc:
         return False, f"{type(exc).__name__}: {str(exc)[:200]}"
 

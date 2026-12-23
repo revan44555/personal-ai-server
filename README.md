@@ -93,6 +93,10 @@ Public Kaggle gateway: /v1/* is Bearer-key protected; default limit is 20 reques
 
 Runtime caches are reused only when their build manifest has a valid HMAC-SHA256 authentication tag. Generate a dedicated key on a trusted machine with `python scripts/runtime_manifest.py`, then save the same output as `RUNTIME_MANIFEST_HMAC_KEY` in Kaggle Secrets and Colab Secrets. Never commit the key or store it in Google Drive. Without this key, the runtime is built locally and is not reused or uploaded as a cache. Signed manifests expire after 90 days; rotating the key invalidates old caches.
 
+## Safe tools
+
+The chat UI can optionally enable two read-only tools in Settings: current weather (Open-Meteo) and a bounded arithmetic calculator. Tool execution is performed by the authenticated gateway, not by model-generated shell/Python code. Tool names and arguments are allowlisted and validated; the calculator uses a restricted AST evaluator, and weather requests use fixed HTTPS provider hosts. The UI limits a response to three tool executions. Open-Meteo's free API is for non-commercial use.
+
 ## Google Colab
 
 [`colab/colab-launcher.ipynb`](colab/colab-launcher.ipynb) sunucuyu yalnızca Colab içinde açar; internetten erişim yoktur.

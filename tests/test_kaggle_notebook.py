@@ -94,6 +94,17 @@ class KaggleNotebookTests(unittest.TestCase):
         self.assertLess(smoke_index, tunnel_index)
         self.assertLess(tunnel_index, shutdown_index)
 
+    def test_authenticated_gateway_routes_public_traffic_and_tool_calls(self):
+        sources = [
+            "".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"]
+            for cell in self.data["cells"] if cell["cell_type"] == "code"
+        ]
+        gateway = next(source for source in sources if "GatewayProxy(" in source)
+        tunnel = next(source for source in sources if "open_tunnel(" in source)
+        self.assertIn("BASE_URL = GATEWAY.base_url", gateway)
+        self.assertIn("LLAMA.on_stop.append(GATEWAY.stop)", gateway)
+        self.assertIn("open_tunnel(PUBLIC_BASE_URL", tunnel)
+
     def test_runtime_cache_requires_out_of_band_manifest_key(self):
         sources = [
             "".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"]

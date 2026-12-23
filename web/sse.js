@@ -5,7 +5,7 @@
  * Handles UTF-8 boundaries, CRLF, multi-line data fields, and a final event
  * that is not followed by a blank line.
  */
-async function consumeSSEStream(stream, onText) {
+async function consumeSSEStream(stream, onText, onToolCall = () => {}) {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -21,6 +21,7 @@ async function consumeSSEStream(stream, onText) {
     if (json.error) throw new Error(json.error.message || "Server xətası");
     const choice = json.choices?.[0];
     if (choice?.delta?.content) onText(choice.delta.content);
+    for (const call of choice?.delta?.tool_calls || []) onToolCall(call);
     if (choice?.finish_reason) finish = choice.finish_reason;
   }
 

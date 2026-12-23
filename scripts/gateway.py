@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import ipaddress
+import json
 import threading
 import time
 from collections import OrderedDict
@@ -11,6 +12,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
+from tool_executor import ToolExecutionError, execute_tool_call
 
 _HOP_BY_HOP = {
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
@@ -106,13 +108,18 @@ def create_gateway_app(
 
     limiter = TokenBucketLimiter(rate_capacity, rate_period)
     concurrency = asyncio.Semaphore(max_concurrent)
+    tool_concurrency = asyncio.Semaphore(2)
     upstream = upstream_url.rstrip("/")
 
     async def session_context(app: web.Application):
         timeout = ClientTimeout(total=None, connect=10, sock_connect=10, sock_read=None)
         app["upstream_session"] = ClientSession(timeout=timeout, auto_decompress=False)
+        app["tool_session"] = ClientSession(
+            timeout=ClientTimeout(total=10), trust_env=False,
+        )
         yield
         await app["upstream_session"].close()
+        await app["tool_session"].close()
 
     @web.middleware
     async def security_middleware(request: web.Request, handler):
@@ -122,9 +129,10 @@ def create_gateway_app(
         if request.path == "/health":
             return await handler(request)
         is_api = request.path == "/v1" or request.path.startswith("/v1/")
-        if not is_api and request.path not in {"/", "/index.html", "/sse.js"}:
+        is_tool = request.path == "/tools/execute"
+        if not is_api and not is_tool and request.path not in {"/", "/index.html", "/sse.js"}:
             raise web.HTTPNotFound()
-        if is_api:
+        if is_api or is_tool:
             supplied = request.headers.get("Authorization", "")
             expected = "Bearer " + api_key
             if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
@@ -146,6 +154,57 @@ def create_gateway_app(
         return await handler(request)
 
     async def proxy(request: web.Request) -> web.StreamResponse:
+        if request.path == "/tools/execute":
+            if request.method != "POST":
+                raise web.HTTPMethodNotAllowed(request.method, ["POST"])
+            try:
+                payload = await request.json()
+            except (ValueError, web.HTTPException) as exc:
+                raise web.HTTPBadRequest(
+                    text='{"error":"invalid JSON body"}',
+                    content_type="application/json",
+                ) from exc
+            if not isinstance(payload, dict) or set(payload) != {
+                "tool_call_id", "name", "arguments"
+            }:
+                raise web.HTTPBadRequest(
+                    text='{"error":"expected tool_call_id, name and arguments"}',
+                    content_type="application/json",
+                )
+            call_id, name = payload.get("tool_call_id"), payload.get("name")
+            if not isinstance(call_id, str) or not call_id or len(call_id) > 128:
+                raise web.HTTPBadRequest(
+                    text='{"error":"invalid tool_call_id"}',
+                    content_type="application/json",
+                )
+            if not isinstance(name, str) or len(name) > 80:
+                raise web.HTTPBadRequest(
+                    text='{"error":"invalid tool name"}',
+                    content_type="application/json",
+                )
+            if tool_concurrency.locked():
+                raise web.HTTPTooManyRequests(
+                    text='{"error":"tool executor is busy"}',
+                    content_type="application/json",
+                    headers={"Retry-After": "2", "Cache-Control": "no-store"},
+                )
+            await tool_concurrency.acquire()
+            try:
+                result = await execute_tool_call(
+                    name, payload.get("arguments"), request.app["tool_session"],
+                )
+            except ToolExecutionError as exc:
+                raise web.HTTPBadRequest(
+                    text=json.dumps({"error": str(exc)[:300]}),
+                    content_type="application/json",
+                    headers={"Cache-Control": "no-store"},
+                ) from exc
+            finally:
+                tool_concurrency.release()
+            return web.json_response(
+                {"tool_call_id": call_id, "result": result},
+                headers={"Cache-Control": "no-store"},
+            )
         if request.method not in _ALLOWED_METHODS:
             raise web.HTTPMethodNotAllowed(request.method, _ALLOWED_METHODS)
         if concurrency.locked():

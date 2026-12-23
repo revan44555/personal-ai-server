@@ -9,7 +9,10 @@ import diagnostics as dg
 
 
 def chunk(**function):
-    return "data: " + json.dumps({"choices": [{"delta": {"tool_calls": [{"index": 0, "function": function}]}}]})
+    call = {"index": 0, "function": function}
+    if "name" in function:
+        call["id"] = "call_1"
+    return "data: " + json.dumps({"choices": [{"delta": {"tool_calls": [call]}}]})
 
 
 def answer(lines):
@@ -21,13 +24,29 @@ def answer(lines):
 
 class ToolCallTests(unittest.TestCase):
     def check(self, lines):
-        with mock.patch.object(dg.requests, "post", return_value=answer(lines)):
-            return dg.check_tool_calling("u", {}, "m")
+        model_response = answer(lines)
+        tool_response = mock.MagicMock()
+        tool_response.json.return_value = {"result": {"current": {"temperature_2m": 12}}}
+        with mock.patch.object(dg.requests, "post", side_effect=[model_response, tool_response]) as post:
+            result = dg.check_tool_calling(
+                "http://127.0.0.1:8001", {"Authorization": "Bearer secret"}, "m"
+            )
+        if result[0]:
+            self.assertEqual(post.call_count, 2)
+            self.assertTrue(post.call_args_list[1].args[0].endswith("/tools/execute"))
+        return result
 
-    def test_split_stream_is_joined(self):
+    def test_split_stream_is_joined_and_tool_is_executed(self):
         passed, detail = self.check([chunk(name="get_weather", arguments='{"ci'), "",
                                      chunk(arguments='ty":"Baku"}'), "data: [DONE]"])
         self.assertTrue(passed, detail)
+
+    def test_missing_gateway_key_prevents_execution(self):
+        with mock.patch.object(dg.requests, "post") as post:
+            passed, detail = dg.check_tool_calling("u", {}, "m")
+        self.assertFalse(passed)
+        self.assertIn("LLAMA_API_KEY", detail)
+        post.assert_not_called()
 
     def test_plain_answer_is_a_problem_not_a_crash(self):
         passed, _ = self.check(['data: {"choices":[{"delta":{"content":"sunny"}}]}'])

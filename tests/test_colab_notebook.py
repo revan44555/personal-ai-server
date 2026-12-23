@@ -31,6 +31,15 @@ class ColabNotebookTests(unittest.TestCase):
         self.assertIn("sign_runtime_manifest(runtime_build_dir, RUNTIME_MANIFEST_KEY)", source)
         self.assertIn("PERSIST_BIN_DIR': str(runtime_build_dir)", source)
 
+    def test_authenticated_gateway_enables_safe_tool_execution(self):
+        source = "\\n".join(
+            "".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"]
+            for cell in self.data["cells"] if cell["cell_type"] == "code"
+        )
+        self.assertIn("GatewayProxy", source)
+        self.assertIn("GATEWAY.stop", source)
+        self.assertIn("BASE_URL = GATEWAY.base_url", source)
+
     def test_runtime_searches_for_host_cuda_driver(self):
         source = "\n".join(
             "".join(cell["source"]) if isinstance(cell["source"], list) else cell["source"]

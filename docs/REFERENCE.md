@@ -104,8 +104,18 @@ Run locally without a GPU:
     pip install -r requirements.txt
     python -m unittest discover -s tests -v
 
-Tests validate config parsing, GGUF magic and hashes, runtime manifests, ELF headers, architecture selection, and Kaggle notebook Python syntax/safety guards. They do not replace an end-to-end run on the actual Kaggle GPU.
+Tests validate config parsing, GGUF magic and hashes, runtime manifests, ELF headers, architecture selection, safe tool execution, authenticated gateway routing, SSE tool-call fragments, and Kaggle/Colab notebook Python syntax/safety guards. They do not replace an end-to-end run on the actual Kaggle GPU.
 
 ## License
 
 MIT. See LICENSE.
+
+
+## Safe model tool execution
+
+- Tool execution is implemented by an explicit allowlist: get_weather and calculate. No model-generated shell command, arbitrary Python, filesystem operation, or arbitrary URL is executed.
+- Tool arguments are parsed as JSON and checked against exact expected fields. The calculator uses a restricted Python AST visitor; function calls, names, attributes, indexing and oversized expressions are rejected.
+- Weather requests use fixed HTTPS Open-Meteo geocoding and forecast endpoints, short timeouts, redirects disabled, and bounded city input. No user-supplied URL is fetched.
+- POST /tools/execute is Bearer-key protected by the gateway, uses the same per-IP rate limiter, and has a two-request concurrency cap.
+- The browser sends tools only when the user enables the opt-in setting. A single response is limited to three tool executions and three tool rounds. Tool output is passed back as data and is not trusted as instructions.
+- Open-Meteo's free API terms restrict use to non-commercial projects and publish request quotas; this integration is intended for personal/non-commercial use.
