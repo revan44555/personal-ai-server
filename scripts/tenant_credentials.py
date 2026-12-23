@@ -81,6 +81,20 @@ class TenantCredentialStore:
             "CREATE INDEX IF NOT EXISTS idx_tenant_usage_tenant_date "
             "ON tenant_usage_daily(tenant_id, usage_date)"
         )
+        self._db.execute(
+            """CREATE TABLE IF NOT EXISTS tenant_audit_events (
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                occurred_at TEXT NOT NULL,
+                tenant_id TEXT NOT NULL,
+                category TEXT NOT NULL,
+                method TEXT NOT NULL,
+                status_code INTEGER NOT NULL
+            )"""
+        )
+        self._db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_tenant_audit_tenant_time "
+            "ON tenant_audit_events(tenant_id, occurred_at)"
+        )
         self._db.commit()
         if self.path != ":memory:":
             os.chmod(self.path, 0o600)
@@ -287,6 +301,78 @@ class TenantCredentialStore:
         return [
             {"date": row[0], "tenant_id": row[1], "category": row[2],
              "request_count": int(row[3]), "last_request_at": row[4]}
+            for row in rows
+        ]
+
+    def record_audit_event(
+        self, tenant_id: str, category: str, method: str, status_code: int,
+    ) -> None:
+        self._validate_tenant(tenant_id)
+        if category not in {"inference", "tools", "rag", "skills"}:
+            raise CredentialError("Audit category is invalid.")
+        if method not in {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}:
+            raise CredentialError("Audit method is invalid.")
+        if not isinstance(status_code, int) or not 100 <= status_code <= 599:
+            raise CredentialError("Audit status code is invalid.")
+        now = datetime.now(timezone.utc)
+        timestamp = now.isoformat(timespec="seconds")
+        cutoff = (now - timedelta(days=90)).isoformat(timespec="seconds")
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                self._db.execute(
+                    """INSERT INTO tenant_audit_events
+                       (occurred_at, tenant_id, category, method, status_code)
+                       VALUES (?, ?, ?, ?, ?)""",
+                    (timestamp, tenant_id, category, method, status_code),
+                )
+                self._db.execute(
+                    "DELETE FROM tenant_audit_events WHERE occurred_at < ?",
+                    (cutoff,),
+                )
+                self._db.commit()
+            except Exception:
+                self._db.rollback()
+                raise
+
+    def list_audit_events(
+        self,
+        tenant_id: str | None = None,
+        since: str | None = None,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        if tenant_id is not None:
+            self._validate_tenant(tenant_id)
+        if not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise CredentialError("Audit limit must be between 1 and 1000.")
+        if since is not None:
+            try:
+                parsed = date.fromisoformat(since)
+            except (TypeError, ValueError) as exc:
+                raise CredentialError("Audit date must use YYYY-MM-DD format.") from exc
+            if parsed.isoformat() != since:
+                raise CredentialError("Audit date must use YYYY-MM-DD format.")
+        clauses: list[str] = []
+        params: list[Any] = []
+        if tenant_id is not None:
+            clauses.append("tenant_id=?")
+            params.append(tenant_id)
+        if since is not None:
+            clauses.append("occurred_at>=?")
+            params.append(since + "T00:00:00")
+        query = (
+            "SELECT event_id, occurred_at, tenant_id, category, method, status_code "
+            "FROM tenant_audit_events"
+        )
+        if clauses:
+            query += " WHERE " + " AND ".join(clauses)
+        query += " ORDER BY event_id DESC LIMIT ?"
+        params.append(limit)
+        with self._lock:
+            rows = self._db.execute(query, tuple(params)).fetchall()
+        return [
+            {"event_id": int(row[0]), "occurred_at": row[1], "tenant_id": row[2],
+             "category": row[3], "method": row[4], "status_code": int(row[5])}
             for row in rows
         ]
 
