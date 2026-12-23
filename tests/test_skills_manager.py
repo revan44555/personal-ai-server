@@ -120,7 +120,7 @@ class SkillsManagerTests(unittest.TestCase):
         self.assertFalse((imported / "SHOULD_NOT_EXIST").exists())
         activated = self.manager.activate("create PDF")
         self.assertEqual(activated["skills"][0]["references"][0]["path"], "references/REFERENCE.md")
-        forms = self.manager.activate("form fields")
+        forms = self.manager.activate("create PDF form fields")
         self.assertEqual(forms["skills"][0]["references"][0]["path"], "FORMS.md")
 
     def test_import_rejects_traversal_and_existing_skill(self):
