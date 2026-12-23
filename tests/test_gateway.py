@@ -2,8 +2,11 @@ import asyncio
 import base64
 import io
 import os
+import socket
 import stat
 import tempfile
+import threading
+from unittest.mock import patch
 import sys
 import zipfile
 import unittest
@@ -13,7 +16,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from gateway import TokenBucketLimiter, create_gateway_app
+from gateway import GatewayProxy, TokenBucketLimiter, create_gateway_app
 from rate_limiter import SQLiteTokenBucketLimiter
 
 
@@ -121,6 +124,27 @@ class SQLiteLimiterTests(unittest.TestCase):
                 self.assertEqual(count, 2)
             finally:
                 limiter.close()
+
+
+class GatewayProxyStartupTests(unittest.TestCase):
+    def test_failed_bind_cleans_up_started_application_contexts(self):
+        cleaned = threading.Event()
+        app = web.Application()
+
+        async def lifecycle(application):
+            yield
+            cleaned.set()
+
+        app.cleanup_ctx.append(lifecycle)
+        with socket.socket() as blocker:
+            blocker.bind(("127.0.0.1", 0))
+            blocker.listen(1)
+            port = blocker.getsockname()[1]
+            with patch("gateway.create_gateway_app", return_value=app):
+                proxy = GatewayProxy("http://127.0.0.1:1", "test-secret", port=port)
+                with self.assertRaises(RuntimeError):
+                    proxy.start()
+        self.assertTrue(cleaned.wait(1), "application cleanup context was not finalized")
 
 
 class GatewayTests(unittest.IsolatedAsyncioTestCase):
