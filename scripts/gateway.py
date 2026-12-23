@@ -203,7 +203,9 @@ def create_gateway_app(
             supplied = request.headers.get("Authorization", "")
             tenant_id = "legacy"
             if credential_store is not None:
-                resolved_tenant = credential_store.authenticate(supplied)
+                resolved_tenant = await asyncio.to_thread(
+                    credential_store.authenticate, supplied,
+                )
                 authenticated = resolved_tenant is not None
                 if authenticated:
                     tenant_id = resolved_tenant
