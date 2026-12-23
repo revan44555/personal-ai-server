@@ -356,7 +356,7 @@ async function retrieveRagContext(history, signal) {
       source: item.name,
       chunk: Number(item.chunk_index) + 1,
       text: item.text
-    })
+    }).replace(/</g, "\\u003c").replace(/>/g, "\\u003e")
   ).join("\n");
   return {context, count: results.length};
 }
