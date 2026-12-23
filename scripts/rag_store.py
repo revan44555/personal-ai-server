@@ -136,10 +136,6 @@ class RAGStore:
                     created_at TEXT NOT NULL,
                     tenant_id TEXT NOT NULL DEFAULT 'legacy'
                 );
-                CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_tenant_sha
-                    ON documents(tenant_id, sha256);
-                CREATE INDEX IF NOT EXISTS idx_documents_tenant_created
-                    ON documents(tenant_id, created_at DESC);
                 CREATE TABLE IF NOT EXISTS chunks (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
