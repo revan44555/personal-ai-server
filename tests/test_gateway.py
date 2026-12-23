@@ -385,6 +385,11 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                              "CF-Connecting-IP": "203.0.113.3"},
                 )
                 self.assertEqual(beta.status, 200)
+                for path in ("/metrics", "/monitoring"):
+                    hidden = await client.get(
+                        path, headers={"Authorization": "Bearer " + beta_key},
+                    )
+                    self.assertEqual(hidden.status, 403, path)
             finally:
                 await client.close()
 
