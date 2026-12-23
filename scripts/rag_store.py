@@ -148,20 +148,37 @@ class RAGStore:
                     ON chunks(document_id, chunk_index);
                 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts
                     USING fts5(text, tokenize='unicode61');
+                CREATE TABLE IF NOT EXISTS schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
             """)
-            columns = {row["name"] for row in connection.execute("PRAGMA table_info(documents)")}
-            if "tenant_id" not in columns:
+            connection.execute("BEGIN IMMEDIATE")
+            current_version = connection.execute(
+                "SELECT COALESCE(MAX(version), 0) FROM schema_migrations"
+            ).fetchone()[0]
+            if current_version > 1:
+                raise RAGError("RAG database schema is newer than this application supports.")
+            if current_version < 1:
+                columns = {
+                    row["name"]
+                    for row in connection.execute("PRAGMA table_info(documents)")
+                }
+                if "tenant_id" not in columns:
+                    connection.execute(
+                        "ALTER TABLE documents ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'legacy'"
+                    )
+                connection.execute("""
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_tenant_sha
+                        ON documents(tenant_id, sha256)
+                """)
+                connection.execute("""
+                    CREATE INDEX IF NOT EXISTS idx_documents_tenant_created
+                        ON documents(tenant_id, created_at DESC)
+                """)
                 connection.execute(
-                    "ALTER TABLE documents ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'legacy'"
+                    "INSERT INTO schema_migrations(version) VALUES(1)"
                 )
-            connection.execute("""
-                CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_tenant_sha
-                    ON documents(tenant_id, sha256)
-            """)
-            connection.execute("""
-                CREATE INDEX IF NOT EXISTS idx_documents_tenant_created
-                    ON documents(tenant_id, created_at DESC)
-            """)
 
     @staticmethod
     def _tenant_id(tenant_id: str) -> str:
