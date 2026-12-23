@@ -101,8 +101,8 @@ class SkillsManagerTests(unittest.TestCase):
         responses = [
             FakeResponse(payload=tree),
             FakeResponse(content=body.encode()),
-            FakeResponse(content=license_text.encode()),
             FakeResponse(content=root_forms.encode()),
+            FakeResponse(content=license_text.encode()),
             FakeResponse(content=example.encode()),
             FakeResponse(content=reference.encode()),
             FakeResponse(content=script.encode()),

@@ -241,7 +241,10 @@ class SkillsManager:
                 download.raise_for_status()
                 content = download.content
                 if len(content) != expected_size or len(content) > _MAX_FILE:
-                    raise SkillError("GitHub resource size changed during import.")
+                    raise SkillError(
+                        f"GitHub resource size changed during import: {safe_path} "
+                        f"({len(content)} != {expected_size})."
+                    )
                 try:
                     text = content.decode("utf-8")
                 except UnicodeDecodeError:
