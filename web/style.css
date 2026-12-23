@@ -40,7 +40,7 @@ button:disabled{opacity:.55;cursor:wait}
 .history button{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px}
 .profile{display:flex;align-items:center;gap:10px;margin-top:auto;padding:14px 7px 2px;border-top:1px solid var(--line)}
 .avatar{width:31px;height:31px;flex:0 0 31px;display:grid;place-items:center;border-radius:50%;background:color-mix(in srgb,var(--accent) 17%,var(--surface));color:var(--accent);font-weight:650}
-.profile small{display:block;color:var(--muted);font-size:11px}
+.profile-name{font-size:13px}.profile small{display:block;color:var(--muted);font-size:11px}
 .main{min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--bg)}
 .topbar{height:62px;flex:0 0 62px;display:flex;align-items:center;justify-content:space-between;padding:0 26px;border-bottom:1px solid var(--line);background:var(--bg)}
 .top-left,.top-actions{display:flex;align-items:center;gap:10px;min-width:0}
