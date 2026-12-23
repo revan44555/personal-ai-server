@@ -23,6 +23,7 @@ from document_parser import DocumentParseError, extract_document_text, extract_z
 from monitoring import monitoring_snapshot
 from skills_manager import SkillError, SkillsManager
 from rate_limiter import SQLiteTokenBucketLimiter
+from tenant_credentials import CredentialError, TenantCredentialStore
 
 _HOP_BY_HOP = {
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
@@ -134,6 +135,18 @@ def create_gateway_app(
                        for tenant in tenant_api_keys.values())
                 or len(set(tenant_api_keys.values())) != len(tenant_api_keys)):
             raise ValueError("Tenant API keys must map unique valid tenant IDs to non-empty keys.")
+    credential_store = None
+    credential_db_path = os.environ.get("TENANT_CREDENTIAL_DB_PATH", "")
+    if credential_db_path:
+        if tenant_api_keys is not None:
+            raise ValueError("Configure either TENANT_CREDENTIAL_DB_PATH or TENANT_API_KEYS_JSON, not both.")
+        try:
+            credential_store = TenantCredentialStore(
+                credential_db_path, os.environ.get("TENANT_CREDENTIAL_HMAC_KEY", "")
+            )
+        except CredentialError as exc:
+            raise ValueError(str(exc)) from exc
+    tenant_mode = tenant_api_keys is not None or credential_store is not None
     if max_body_bytes < 1 or max_concurrent < 1:
         raise ValueError("Body and concurrency limits must be positive.")
 
@@ -165,6 +178,8 @@ def create_gateway_app(
         await app["upstream_session"].close()
         await app["tool_session"].close()
         limiter.close()
+        if credential_store is not None:
+            credential_store.close()
 
     @web.middleware
     async def security_middleware(request: web.Request, handler):
@@ -187,7 +202,12 @@ def create_gateway_app(
         if is_api or is_tool or is_rag or is_monitoring or is_skills:
             supplied = request.headers.get("Authorization", "")
             tenant_id = "legacy"
-            if tenant_api_keys is None:
+            if credential_store is not None:
+                resolved_tenant = credential_store.authenticate(supplied)
+                authenticated = resolved_tenant is not None
+                if authenticated:
+                    tenant_id = resolved_tenant
+            elif tenant_api_keys is None:
                 expected = "Bearer " + api_key
                 authenticated = hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
             else:
@@ -220,7 +240,7 @@ def create_gateway_app(
 
     async def proxy(request: web.Request) -> web.StreamResponse:
         tenant_id = request.get("tenant_id", "legacy")
-        if tenant_api_keys is not None:
+        if tenant_mode:
             tenant_skills_root = skills_manager.root / "tenants"
             if tenant_skills_root.is_symlink():
                 raise web.HTTPInternalServerError(text="Tenant Skills storage path is unsafe.")
@@ -584,7 +604,7 @@ def create_gateway_app(
             body = await request.read() if request.can_read_body else None
             target = upstream + request.rel_url.raw_path_qs
             headers = _filtered_headers(request.headers, request=True)
-            if tenant_api_keys is not None and (
+            if tenant_mode and (
                 request.path == "/v1" or request.path.startswith("/v1/")
             ):
                 # The tenant credential authenticates at the gateway boundary.
