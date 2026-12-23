@@ -52,6 +52,21 @@ class RAGStoreTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_existing_parent_directory_permissions_are_preserved(self):
+        import os
+        import stat
+
+        with tempfile.TemporaryDirectory() as directory:
+            parent = Path(directory) / "shared"
+            parent.mkdir()
+            os.chmod(parent, 0o755)
+            store = RAGStore(parent / "knowledge.sqlite3", embedder=HashEmbedder())
+            self.assertEqual(stat.S_IMODE(parent.stat().st_mode), 0o755)
+            self.assertEqual(
+                stat.S_IMODE((parent / "knowledge.sqlite3").stat().st_mode),
+                0o600,
+            )
+
     def test_ingest_hybrid_search_and_source_metadata(self):
         doc = self.store.add_document(
             "baku.md",
