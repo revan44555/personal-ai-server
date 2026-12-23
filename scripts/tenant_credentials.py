@@ -117,6 +117,49 @@ class TenantCredentialStore:
         return {"credential_id": credential_id, "tenant_id": tenant_id,
                 "label": label, "api_key": token}
 
+    def import_credential(
+        self, token: str, tenant_id: str, label: str = "imported-static-map",
+    ) -> dict[str, Any]:
+        """Import an existing static-map token without displaying or storing it."""
+        self._validate_tenant(tenant_id)
+        if not isinstance(token, str) or len(token) < _MIN_TOKEN_LENGTH or token.strip() != token:
+            raise CredentialError("Imported API key must contain at least 32 non-whitespace characters.")
+        if not isinstance(label, str) or len(label) > 80 or any(ord(ch) < 32 for ch in label):
+            raise CredentialError("Credential label must be at most 80 printable characters.")
+        digest = self._digest(token)
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                existing = self._db.execute(
+                    "SELECT credential_id, tenant_id, label, revoked_at "
+                    "FROM tenant_credentials WHERE token_digest=?",
+                    (digest,),
+                ).fetchone()
+                if existing:
+                    if existing[1] != tenant_id:
+                        raise CredentialError("This API key is already assigned to a different tenant.")
+                    if existing[3] is not None:
+                        raise CredentialError("A revoked API key cannot be imported again.")
+                    self._db.commit()
+                    return {
+                        "credential_id": existing[0], "tenant_id": existing[1],
+                        "label": existing[2], "imported": False,
+                    }
+                credential_id = uuid.uuid4().hex
+                self._db.execute(
+                    "INSERT INTO tenant_credentials "
+                    "(credential_id, token_digest, tenant_id, label) VALUES (?, ?, ?, ?)",
+                    (credential_id, digest, tenant_id, label),
+                )
+                self._db.commit()
+                return {
+                    "credential_id": credential_id, "tenant_id": tenant_id,
+                    "label": label, "imported": True,
+                }
+            except Exception:
+                self._db.rollback()
+                raise
+
     def authenticate(self, authorization: str) -> str | None:
         if not isinstance(authorization, str) or not authorization.startswith("Bearer "):
             return None
