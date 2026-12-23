@@ -40,8 +40,12 @@ class TenantCredentialCLITests(unittest.TestCase):
             store = TenantCredentialStore(db_path, env["TENANT_CREDENTIAL_HMAC_KEY"])
             try:
                 store.record_usage("tenant_cli", "inference")
+                store.record_audit_event("tenant_cli", "inference", "POST", 200)
             finally:
                 store.close()
+            audit = run("audit", "--tenant", "tenant_cli")
+            self.assertEqual(audit.returncode, 0, audit.stderr)
+            self.assertIn('"status_code": 200', audit.stdout)
             usage = run("usage", "--tenant", "tenant_cli")
             self.assertEqual(usage.returncode, 0, usage.stderr)
             self.assertIn('"request_count": 1', usage.stdout)
