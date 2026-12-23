@@ -130,10 +130,6 @@ function renderText(target, text) {
     }
     if (i + 1 < lines.length && line.includes("|") && /^\s*\|?\s*:?-{3,}/.test(lines[i + 1])) {
       const table = el("table");
-      const rows = [line, ...lines.slice(i + 2).filter((row, offset) => {
-        if (!row.includes("|")) return false;
-        return true;
-      })];
       const headerCells = line.split("|").map(cell => cell.trim()).filter((cell, index, all) => !(index === 0 && !cell) && !(index === all.length - 1 && !cell));
       const thead = el("thead"), headRow = el("tr");
       headerCells.forEach(cell => { const th = el("th"); appendInline(th, cell); headRow.append(th); });
