@@ -226,18 +226,19 @@ def create_gateway_app(
                     headers={"Cache-Control": "no-store"},
                 )
             request["tenant_id"] = tenant_id
-            allowed, retry_after = await asyncio.to_thread(
-                limiter.allow, tenant_id + ":" + _client_identity(request)
-            )
-            if not allowed:
-                raise web.HTTPTooManyRequests(
-                    text='{"error":"rate limit exceeded"}',
-                    content_type="application/json",
-                    headers={
-                        "Retry-After": str(max(1, int(retry_after + 0.999))),
-                        "Cache-Control": "no-store",
-                    },
-                )
+            client_key = tenant_id + ":" + _client_identity(request)
+            rate_keys = (["tenant:" + tenant_id] if tenant_mode else []) + [client_key]
+            for rate_key in rate_keys:
+                allowed, retry_after = await asyncio.to_thread(limiter.allow, rate_key)
+                if not allowed:
+                    raise web.HTTPTooManyRequests(
+                        text='{"error":"rate limit exceeded"}',
+                        content_type="application/json",
+                        headers={
+                            "Retry-After": str(max(1, int(retry_after + 0.999))),
+                            "Cache-Control": "no-store",
+                        },
+                    )
         return await handler(request)
 
     async def proxy(request: web.Request) -> web.StreamResponse:
