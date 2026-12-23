@@ -74,21 +74,21 @@ test("forwards streamed tool-call fragments", async () => {
 
 test("chat UI script parses and exposes only opt-in tools", () => {
   const html = fs.readFileSync(path.join(__dirname, "../web/index.html"), "utf8");
-  const app = fs.readFileSync(path.join(__dirname, "../web/app.mjs"), "utf8");
-  const api = fs.readFileSync(path.join(__dirname, "../web/api.mjs"), "utf8");
-  assert.ok(html.includes('<script type="module" src="/app.mjs"></script>'));
+  const app = fs.readFileSync(path.join(__dirname, "../web/app.js"), "utf8");
+  const api = fs.readFileSync(path.join(__dirname, "../web/api.js"), "utf8");
+  assert.ok(html.includes('<script type="module" src="/app.js"></script>'));
   assert.ok(!html.includes("<script>"), "UI has no inline JavaScript");
   assert.ok(!html.includes("<style>"), "UI has no inline CSS");
   assert.ok(html.includes('<link rel="stylesheet" href="/style.css">'));
   assert.match(html, /script-src 'self'/);
   assert.match(html, /style-src 'self'/);
-  for (const file of ["app.mjs", "api.mjs", "sse.mjs"]) {
+  for (const file of ["app.js", "api.js", "sse-module.js"]) {
     const checked = spawnSync(process.execPath, ["--check", path.join(__dirname, "../web", file)], {
       encoding: "utf8"
     });
     assert.equal(checked.status, 0, checked.stderr);
   }
-  assert.ok(app.includes('import { createChatAPI } from "./api.mjs"'));
+  assert.ok(app.includes('import { createChatAPI } from "./api.js"'));
   assert.ok(app.includes("api.ask"));
   assert.ok(api.includes("export function createChatAPI"));
   assert.match(html, /id="tools"/);

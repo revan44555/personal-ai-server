@@ -141,4 +141,4 @@ The UI's knowledge-base toggle is off by default. Enable it in Settings to retri
 
 ## Frontend assets
 
-The UI is split into same-origin assets: `index.html`, `style.css`, `app.mjs`, `api.mjs`, `sse.mjs`, and the CommonJS/browser-compatible `sse.js` parser. The authenticated gateway allowlists only these static assets. JavaScript modules are loaded with `type="module"`; there are no inline script blocks or inline style blocks. The page CSP uses `script-src 'self'` and `style-src 'self'`.
+The UI is split into same-origin assets: `index.html`, `style.css`, `app.js`, `api.js`, `sse-module.js`, and the CommonJS/browser-compatible `sse.js` parser. The authenticated gateway allowlists only these static assets. JavaScript modules are loaded with `type="module"`; there are no inline script blocks or inline style blocks. The page CSP uses `script-src 'self'` and `style-src 'self'`.

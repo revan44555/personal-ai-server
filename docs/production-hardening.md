@@ -61,7 +61,7 @@ A real Kaggle GPU and public-tunnel integration run is still required to validat
 
 ## Frontend isolation
 
-- Browser code is separated into app, API, SSE and CSS assets; the entry point uses native JavaScript modules.
+- Browser code is separated into app.js, api.js, sse-module.js and CSS assets; the entry point uses native JavaScript modules.
 - The page no longer contains inline JavaScript or CSS. Content Security Policy restricts scripts and styles to same-origin assets (`script-src 'self'; style-src 'self'`) and the gateway allowlists only the required frontend files.
 - Textarea resizing uses the rows attribute rather than mutating inline styles, allowing the stricter style policy.
 - Frontend tests run Node syntax checks on every module and assert that inline scripts/styles are absent.

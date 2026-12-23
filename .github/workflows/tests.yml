@@ -30,7 +30,7 @@ jobs:
       - name: Compile Python modules
         run: python -m compileall -q scripts tests
       - name: Check frontend JavaScript syntax
-        run: node --check web/sse.js && node --check web/sse.mjs && node --check web/api.mjs && node --check web/app.mjs
+        run: node --check web/sse.js && node --check web/sse-module.js && node --check web/api.js && node --check web/app.js
       - name: Run frontend stream parser tests
         run: node --test tests/test_frontend_stream.cjs
       - name: Run unit and notebook regression tests
