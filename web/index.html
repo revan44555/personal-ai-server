@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Şəxsi AI</title>
 <style>
 :root{--bg:#f7f7f5;--card:#fff;--text:#1b1c1e;--muted:#6b6f76;--line:#e3e3df;--accent:#2f6f5e;--on:#fff;--me:#e8efec;--bad:#b3403a}
@@ -98,6 +98,7 @@ input[type=password],input[type=number]{width:100%;background:var(--card);border
   <div class="row"><button id="export-btn">Cari söhbəti endir</button><button class="primary" id="close-history">Bağla</button></div>
 </dialog>
 
+<script src="/sse.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -268,27 +269,7 @@ async function ask(history, role, onText, signal) {
     onText(choice?.message?.content || "");
     return choice?.finish_reason;
   }
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "", finish = null;
-  for (;;) {
-    const {done, value} = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, {stream: true});
-    const lines = buffer.split("\n");
-    buffer = lines.pop();
-    for (const line of lines) {
-      if (!line.startsWith("data:")) continue;
-      const data = line.slice(5).trim();
-      if (data === "[DONE]") continue;
-      const json = JSON.parse(data);
-      if (json.error) throw new Error(json.error.message || "Server xətası");
-      const choice = json.choices?.[0];
-      if (choice?.delta?.content) onText(choice.delta.content);
-      if (choice?.finish_reason) finish = choice.finish_reason;
-    }
-  }
-  return finish;
+  return window.consumeSSEStream(res.body, onText);
 }
 
 async function generate() {
