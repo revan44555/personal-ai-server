@@ -69,6 +69,8 @@ def extract_document_text(name: str, data: bytes) -> str:
             raise DocumentParseError("Text files must use UTF-8 encoding.") from exc
 
     if suffix == ".pdf":
+        if not data.startswith(b"%PDF-"):
+            raise DocumentParseError("PDF signature is missing.")
         try:
             from pypdf import PdfReader
             reader = PdfReader(io.BytesIO(data), strict=True)
@@ -79,6 +81,9 @@ def extract_document_text(name: str, data: bytes) -> str:
             parts = []
             total = 0
             for page in reader.pages:
+                contents = page.get_contents()
+                if contents is not None and len(contents.get_data()) > 5 * 1024 * 1024:
+                    raise DocumentParseError("A PDF page content stream exceeds the 5 MiB processing limit.")
                 text = page.extract_text() or ""
                 total += len(text)
                 if total > MAX_TEXT_CHARS:
@@ -92,6 +97,14 @@ def extract_document_text(name: str, data: bytes) -> str:
             raise DocumentParseError("PDF could not be parsed safely.") from exc
 
     _check_office_archive(data)
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            names = set(archive.namelist())
+    except zipfile.BadZipFile as exc:
+        raise DocumentParseError("Office document is not a valid ZIP-based file.") from exc
+    required_member = "word/document.xml" if suffix == ".docx" else "xl/workbook.xml"
+    if "[Content_Types].xml" not in names or required_member not in names:
+        raise DocumentParseError("File contents do not match the selected Office format.")
     if suffix == ".docx":
         try:
             from docx import Document
@@ -117,6 +130,8 @@ def extract_document_text(name: str, data: bytes) -> str:
             parts = []
             total = 0
             for sheet in workbook.worksheets:
+                if sheet.max_row > MAX_XLSX_ROWS or sheet.max_column > MAX_XLSX_COLUMNS:
+                    raise DocumentParseError("XLSX sheet dimensions exceed the 10,000-row by 100-column limit.")
                 parts.append(f"[Sheet: {sheet.title}]")
                 for row_index, row in enumerate(sheet.iter_rows(values_only=True), 1):
                     if row_index > MAX_XLSX_ROWS:
