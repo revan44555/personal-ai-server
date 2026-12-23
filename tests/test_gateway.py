@@ -226,6 +226,63 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertEqual(response.status, 401)
 
+    async def test_tenant_api_keys_scope_rag_and_skills_data(self):
+        class TenantRAG:
+            def __init__(self):
+                self.docs = {}
+
+            def add_document(self, name, text, *, tenant_id="legacy"):
+                self.docs.setdefault(tenant_id, []).append(name)
+                return {"document_id": "a" * 32, "name": name, "chunks": 1, "duplicate": False}
+
+            def list_documents(self, *, tenant_id="legacy"):
+                return [{"name": name} for name in self.docs.get(tenant_id, [])]
+
+            def search(self, query, limit=5, *, tenant_id="legacy"):
+                return [{"name": name} for name in self.docs.get(tenant_id, [])]
+
+            def delete_document(self, document_id, *, tenant_id="legacy"):
+                return False
+
+        rag = TenantRAG()
+        app = create_gateway_app(
+            str(self.upstream.make_url("/")).rstrip("/"),
+            "rate-limit-secret",
+            rate_limit_db_path=":memory:",
+            rag_store=rag,
+            tenant_api_keys={"alpha-secret": "alpha", "beta-secret": "beta"},
+        )
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        try:
+            alpha_headers = {"Authorization": "Bearer alpha-secret"}
+            beta_headers = {"Authorization": "Bearer beta-secret"}
+            response = await client.post(
+                "/rag/documents", json={"name": "alpha.txt", "text": "Alpha data"},
+                headers=alpha_headers,
+            )
+            self.assertEqual(response.status, 201)
+            response = await client.get("/rag/documents", headers=beta_headers)
+            self.assertEqual(await response.json(), {"documents": []})
+            response = await client.get("/rag/documents", headers=alpha_headers)
+            self.assertEqual((await response.json())["documents"], [{"name": "alpha.txt"}])
+            response = await client.post(
+                "/rag/search", json={"query": "alpha"}, headers=beta_headers,
+            )
+            self.assertEqual(await response.json(), {"results": []})
+            forged = await client.post(
+                "/rag/documents",
+                json={"name": "forged.txt", "text": "forged", "tenant_id": "alpha"},
+                headers=beta_headers,
+            )
+            self.assertEqual(forged.status, 400)
+            rejected = await client.get(
+                "/rag/documents", headers={"Authorization": "Bearer test-secret"},
+            )
+            self.assertEqual(rejected.status, 401)
+        finally:
+            await client.close()
+
     async def test_health_is_available_without_api_key(self):
         response = await self.gateway.get("/health")
         self.assertEqual(response.status, 200)
@@ -279,8 +336,8 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             def __init__(self):
                 self.added = None
 
-            def add_document(self, name, text):
-                self.added = (name, text)
+            def add_document(self, name, text, *, tenant_id="legacy"):
+                self.added = (name, text, tenant_id)
                 return {"document_id": "a" * 32, "name": name, "chunks": 1, "duplicate": False}
 
             def list_documents(self):
@@ -302,7 +359,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 headers={"Authorization": "Bearer test-secret"},
             )
             self.assertEqual(response.status, 201)
-            self.assertEqual(fake.added, ("notes.md", "Salam dunya"))
+            self.assertEqual(fake.added, ("notes.md", "Salam dunya", "legacy"))
         finally:
             await client.close()
 
@@ -311,8 +368,8 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             def __init__(self):
                 self.added = []
 
-            def add_document(self, name, text):
-                self.added.append((name, text))
+            def add_document(self, name, text, *, tenant_id="legacy"):
+                self.added.append((name, text, tenant_id))
                 return {"document_id": str(len(self.added)).zfill(32),
                         "name": name, "chunks": 1, "duplicate": False}
 
@@ -344,8 +401,8 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status, 201)
             self.assertEqual(payload["indexed"], 2)
             self.assertEqual(fake.added, [
-                ("bundle.zip/docs/readme.txt", "ZIP salam"),
-                ("bundle.zip/data.csv", "city\\nBaku"),
+                ("bundle.zip/docs/readme.txt", "ZIP salam", "legacy"),
+                ("bundle.zip/data.csv", "city\\nBaku", "legacy"),
             ])
         finally:
             await client.close()
