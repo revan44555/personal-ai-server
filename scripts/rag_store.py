@@ -320,7 +320,7 @@ class RAGStore:
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             existing = connection.execute(
-                "SELECT id FROM documents WHERE sha256 = ?", (digest,)
+                "SELECT id FROM documents WHERE tenant_id = ? AND sha256 = ?", (tenant_id, digest)
             ).fetchone()
             if existing:
                 count = connection.execute(
@@ -328,7 +328,7 @@ class RAGStore:
                 ).fetchone()[0]
                 return {"document_id": existing["id"], "name": name,
                         "chunks": count, "duplicate": True}
-            count = connection.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+            count = connection.execute("SELECT COUNT(*) FROM documents WHERE tenant_id = ?", (tenant_id,)).fetchone()[0]
             if count >= MAX_DOCUMENTS:
                 raise RAGError(f"Knowledge base limit is {MAX_DOCUMENTS} documents.")
             connection.execute(
