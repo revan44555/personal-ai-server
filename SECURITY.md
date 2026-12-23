@@ -12,7 +12,7 @@ The default configuration remains **single trusted operator / single shared API 
 - Registry records contain a keyed HMAC-SHA256 digest, tenant ID, label, creation time, and optional revocation time. Raw API keys are returned once by the local management CLI and are never stored.
 - The local `scripts/manage_tenant_credentials.py` utility creates, lists, and revokes credentials. It requires filesystem access to the registry and the HMAC key; there is no remote administrative endpoint.
 - Configure either the static map or the registry, never both. The registry HMAC key must be at least 32 characters and must remain stable; losing or rotating it without a planned migration invalidates every stored credential.
-- Registry database and SQLite sidecar files require private, persistent storage. Back up the database and HMAC key separately and protect both. Kaggle session storage is ephemeral unless deliberately persisted.
+- Registry database and SQLite sidecar files require private, persistent storage. Use `scripts/sqlite_backup.py` for consistent online backups and verified restores; back up the database and HMAC key separately and protect both. Kaggle session storage is ephemeral unless deliberately persisted.
 - RAG documents, retrieval, Skills directories (with owner-only directory permissions), and rate-limit buckets are scoped to the authenticated tenant. In tenant mode, the configured request-rate limit applies both to the tenant aggregate across client IPs and to each tenant/client-IP pair. Existing RAG records remain under `legacy` and are not visible to newly configured tenants.
 - Inference, monitoring, and the upstream model remain shared. Registry mode records daily counts of rate-admitted authenticated requests by tenant and category (inference, tools, RAG, Skills, monitoring); the local CLI can report these aggregates. This is request accounting, not token-based billing. There is no tenant-specific inference-token quota, tenant-scoped conversation history, remote account lifecycle, or tenant-aware audit console.
 
@@ -49,7 +49,7 @@ The following controls are still required before treating this as a complete mul
 - Add an external identity provider or authenticated remote administrative interface if credential lifecycle must be managed without direct server filesystem access; define a safe HMAC-key rotation and credential migration procedure.
 - Add tenant-scoped usage accounting and quotas for inference and tool execution; currently these services are shared.
 - Define tenant-aware monitoring and audit logs without exposing other tenants' activity.
-- Define retention, export, deletion, backup isolation, and tested disaster recovery procedures.
+- Define retention, export, deletion, backup isolation, and scheduled disaster-recovery exercises. The repository now includes a SQLite online-backup/verified-restore utility, but operators must still schedule and test backups on their own persistent storage.
 - Add tenant scoping to any future server-side conversation history, caches, and background jobs before enabling those features.
 - Perform deployment-level security review and integration tests with two independent credentials and persistent storage.
 
