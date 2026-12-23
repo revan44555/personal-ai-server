@@ -159,9 +159,13 @@ def find_runtime_backup(drive_root: str | Path, arch: str,
 
 
 def ensure_executables(directory: str | Path) -> list[str]:
+    """Restore execute permission only on the known llama-server binary."""
     changed = []
-    for entry in Path(directory).iterdir():
-        if entry.is_file() and ".so" not in entry.name:
+    for name in REQUIRED_BIN_FILES:
+        if name.endswith(".so"):
+            continue
+        entry = Path(directory) / name
+        if entry.is_file():
             mode = entry.stat().st_mode
             if not mode & 0o111:
                 entry.chmod(mode | 0o755)
