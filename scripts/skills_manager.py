@@ -11,6 +11,7 @@ import stat
 import zipfile
 import shutil
 import tempfile
+import zlib
 from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import quote
@@ -407,7 +408,7 @@ class SkillsManager:
                     for relative, info in entries:
                         try:
                             content = archive.read(info)
-                        except (RuntimeError, zipfile.BadZipFile, OSError) as exc:
+                        except (RuntimeError, NotImplementedError, zipfile.BadZipFile, OSError, zlib.error) as exc:
                             raise SkillError("ZIP resource could not be read safely.") from exc
                         if len(content) != info.file_size:
                             raise SkillError("ZIP resource size mismatch.")
