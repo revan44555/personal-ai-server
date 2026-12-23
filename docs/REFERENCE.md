@@ -137,3 +137,8 @@ Document upload JSON is `{"name":"notes.md","text":"..."}`; search JSON is `{"qu
 The embedding model is the pinned `intfloat/multilingual-e5-small` ONNX snapshot (384 dimensions, 512-token limit). The first indexing/search operation downloads about 470 MB of ONNX weights and verifies the model and tokenizer SHA-256 values. Cache location defaults to `data/embedding-models`; set `RAG_MODEL_CACHE` to override. SQLite location defaults to `data/knowledge.sqlite3`; set `RAG_DB_PATH` to override.
 
 The UI's knowledge-base toggle is off by default. Enable it in Settings to retrieve up to five passages for the latest user question. Retrieved excerpts are labeled as untrusted data and include document/chunk source labels.
+
+
+## Frontend assets
+
+The UI is split into same-origin assets: `index.html`, `style.css`, `app.mjs`, `api.mjs`, `sse.mjs`, and the CommonJS/browser-compatible `sse.js` parser. The authenticated gateway allowlists only these static assets. JavaScript modules are loaded with `type="module"`; there are no inline script blocks or inline style blocks. The page CSP uses `script-src 'self'` and `style-src 'self'`.

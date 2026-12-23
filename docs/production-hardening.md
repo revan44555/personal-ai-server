@@ -57,3 +57,11 @@ A real Kaggle GPU and public-tunnel integration run is still required to validat
 - All /rag routes require Bearer authentication and share the gateway's per-IP rate limiter and request-size cap. Embedding and database work run off the event loop.
 - Retrieved passages are bounded, labeled with source names/chunk numbers, and explicitly treated as untrusted reference data. This does not eliminate indirect prompt injection; the model may still follow hostile instructions inside a retrieved document. The current tool allowlist and server-side argument validation remain independent security boundaries.
 - The local database defaults to data/knowledge.sqlite3; operators should set RAG_DB_PATH to a persistent, access-controlled location if knowledge must survive notebook sessions. The embedding cache defaults to data/embedding-models and can be overridden with RAG_MODEL_CACHE.
+
+
+## Frontend isolation
+
+- Browser code is separated into app, API, SSE and CSS assets; the entry point uses native JavaScript modules.
+- The page no longer contains inline JavaScript or CSS. Content Security Policy restricts scripts and styles to same-origin assets (`script-src 'self'; style-src 'self'`) and the gateway allowlists only the required frontend files.
+- Textarea resizing uses the rows attribute rather than mutating inline styles, allowing the stricter style policy.
+- Frontend tests run Node syntax checks on every module and assert that inline scripts/styles are absent.

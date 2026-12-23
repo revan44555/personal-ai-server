@@ -1,7 +1,7 @@
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
-const vm = require("node:vm");
+const {spawnSync} = require("node:child_process");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {consumeSSEStream} = require("../web/sse.js");
@@ -74,17 +74,30 @@ test("forwards streamed tool-call fragments", async () => {
 
 test("chat UI script parses and exposes only opt-in tools", () => {
   const html = fs.readFileSync(path.join(__dirname, "../web/index.html"), "utf8");
-  const start = html.indexOf("<script>");
-  const end = html.lastIndexOf("</script>");
-  assert.ok(start >= 0 && end > start, "inline UI script exists");
-  assert.doesNotThrow(() => new vm.Script(html.slice(start + 8, end)));
+  const app = fs.readFileSync(path.join(__dirname, "../web/app.mjs"), "utf8");
+  const api = fs.readFileSync(path.join(__dirname, "../web/api.mjs"), "utf8");
+  assert.ok(html.includes('<script type="module" src="/app.mjs"></script>'));
+  assert.ok(!html.includes("<script>"), "UI has no inline JavaScript");
+  assert.ok(!html.includes("<style>"), "UI has no inline CSS");
+  assert.ok(html.includes('<link rel="stylesheet" href="/style.css">'));
+  assert.match(html, /script-src 'self'/);
+  assert.match(html, /style-src 'self'/);
+  for (const file of ["app.mjs", "api.mjs", "sse.mjs"]) {
+    const checked = spawnSync(process.execPath, ["--check", path.join(__dirname, "../web", file)], {
+      encoding: "utf8"
+    });
+    assert.equal(checked.status, 0, checked.stderr);
+  }
+  assert.ok(app.includes('import { createChatAPI } from "./api.mjs"'));
+  assert.ok(app.includes("api.ask"));
+  assert.ok(api.includes("export function createChatAPI"));
   assert.match(html, /id="tools"/);
-  assert.match(html, /get_weather/);
-  assert.match(html, /calculate/);
-  assert.match(html, /\/tools\/execute/);
-  assert.match(html, /toolCount >= 3/);
+  assert.match(app, /get_weather/);
+  assert.match(app, /calculate/);
+  assert.match(api, /\/tools\/execute/);
+  assert.match(app, /toolCount >= 3/);
   assert.match(html, /id="rag"/);
-  assert.match(html, /retrieveRagContext/);
-  assert.ok(html.includes('fetch("/rag/search"'));
-  assert.match(html, /untrusted reference data/);
+  assert.ok(app.includes("api.retrieveRagContext"));
+  assert.ok(api.includes('fetch("/rag/search"'));
+  assert.match(api, /untrusted reference data/);
 });

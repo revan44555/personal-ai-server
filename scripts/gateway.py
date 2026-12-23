@@ -144,7 +144,7 @@ def create_gateway_app(
             request.path in {"/rag/documents", "/rag/search"}
             or request.path.startswith("/rag/documents/")
         )
-        if not is_api and not is_tool and not is_rag and request.path not in {"/", "/index.html", "/sse.js"}:
+        if not is_api and not is_tool and not is_rag and request.path not in {"/", "/index.html", "/sse.js", "/sse.mjs", "/app.mjs", "/api.mjs", "/style.css"}:
             raise web.HTTPNotFound()
         if is_api or is_tool or is_rag:
             supplied = request.headers.get("Authorization", "")
