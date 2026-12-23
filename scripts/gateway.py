@@ -127,7 +127,7 @@ def create_gateway_app(
         if is_api:
             supplied = request.headers.get("Authorization", "")
             expected = "Bearer " + api_key
-            if not hmac.compare_digest(supplied, expected):
+            if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
                 raise web.HTTPUnauthorized(
                     text='{"error":"unauthorized"}',
                     content_type="application/json",
@@ -164,9 +164,14 @@ def create_gateway_app(
                 request.method, target, headers=headers, data=body,
                 allow_redirects=False,
             ) as upstream_response:
+                response_headers = _filtered_headers(upstream_response.headers)
+                if upstream_response.headers.get("Content-Type", "").lower().startswith("text/event-stream"):
+                    response_headers.setdefault("Cache-Control", "no-cache")
+                    response_headers["X-Accel-Buffering"] = "no"
+                response_headers.setdefault("X-Content-Type-Options", "nosniff")
                 response = web.StreamResponse(
                     status=upstream_response.status,
-                    headers=_filtered_headers(upstream_response.headers),
+                    headers=response_headers,
                 )
                 if request.method == "HEAD":
                     await response.prepare(request)

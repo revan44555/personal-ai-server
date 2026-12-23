@@ -62,7 +62,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         upstream_app.router.add_get("/health", health)
         upstream_app.router.add_get("/v1/models", models)
         upstream_app.router.add_post("/echo", echo)
-        upstream_app.router.add_get("/stream", stream)
+        upstream_app.router.add_get("/v1/stream", stream)
         self.upstream = TestClient(TestServer(upstream_app))
         await self.upstream.start_server()
 
@@ -109,7 +109,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 413)
 
     async def test_stream_is_forwarded_in_chunks(self):
-        response = await self.gateway.get("/stream")
+        response = await self.gateway.get("/v1/stream", headers={"Authorization": "Bearer test-secret"})
         first = await asyncio.wait_for(response.content.read(5), timeout=0.05)
         self.assertEqual(first, b"first")
         rest = await response.read()
