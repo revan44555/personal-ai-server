@@ -143,3 +143,25 @@ details.section>.section-content{padding:0 15px 15px}
  form.send button{padding:6px 9px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
+
+
+/* Improved empty state, live recent history and accessible touch targets. */
+.nav button,.history button,.new-chat,.icon-btn,form.send button,dialog button{min-height:40px}
+button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.welcome{min-height:44vh;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:34px 12px 20px}
+.welcome-kicker{color:var(--accent-strong);font-size:11px;font-weight:700;letter-spacing:.13em}
+.welcome h1{margin:12px 0 7px;font-size:clamp(27px,4vw,38px);line-height:1.15;letter-spacing:-.045em}
+.welcome-copy{max-width:510px;margin:0;color:var(--muted);font-size:14px}
+.suggestions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:min(590px,100%);margin-top:28px;text-align:left}
+.suggestion{display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-height:76px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text)}
+.suggestion:hover{border-color:var(--accent)}
+.suggestion strong{font-size:13px}.suggestion span{color:var(--muted);font-size:12px;line-height:1.4}
+.recent-empty{margin:0;padding:5px 10px;color:var(--muted);font-size:12px}
+.history .recent-chat{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.history .recent-chat[aria-current="true"]{background:var(--hover);color:var(--text);font-weight:620}
+.history .history-all{margin-top:5px;border-top:1px solid var(--line);border-radius:0;color:var(--accent-strong);font-size:12px}
+.sidebar-overlay{display:none}
+.security-note{padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2)}
+#model-label{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:760px){.sidebar-overlay:not([hidden]){display:block;position:fixed;z-index:15;inset:0;width:100%;height:100%;border:0;border-radius:0;background:rgba(0,0,0,.42)}.sidebar{z-index:20}}
+@media(max-width:520px){.suggestions{grid-template-columns:1fr;gap:8px;margin-top:20px}.suggestion{min-height:64px}.welcome{min-height:38vh;padding-top:22px}.welcome h1{font-size:28px}}
