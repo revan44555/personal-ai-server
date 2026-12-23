@@ -119,3 +119,21 @@ MIT. See LICENSE.
 - POST /tools/execute is Bearer-key protected by the gateway, uses the same per-IP rate limiter, and has a two-request concurrency cap.
 - The browser sends tools only when the user enables the opt-in setting. A single response is limited to three tool executions and three tool rounds. Tool output is passed back as data and is not trusted as instructions.
 - Open-Meteo's free API terms restrict use to non-commercial projects and publish request quotas; this integration is intended for personal/non-commercial use.
+
+
+## Local RAG API
+
+The authenticated gateway exposes a local hybrid retrieval store:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | /rag/documents | List indexed documents |
+| POST | /rag/documents | Index a .txt, .md, or .csv document |
+| POST | /rag/search | Hybrid vector + FTS5 retrieval |
+| DELETE | /rag/documents/{document_id} | Remove a document and its chunks |
+
+Document upload JSON is `{"name":"notes.md","text":"..."}`; search JSON is `{"query":"...","limit":5}`. Upload is limited to 250,000 characters, 200 documents, and 250 chunks per document. Search returns at most 8 passages. All RAG routes require the same Bearer API key as /v1.
+
+The embedding model is the pinned `intfloat/multilingual-e5-small` ONNX snapshot (384 dimensions, 512-token limit). The first indexing/search operation downloads about 470 MB of ONNX weights and verifies the model and tokenizer SHA-256 values. Cache location defaults to `data/embedding-models`; set `RAG_MODEL_CACHE` to override. SQLite location defaults to `data/knowledge.sqlite3`; set `RAG_DB_PATH` to override.
+
+The UI's knowledge-base toggle is off by default. Enable it in Settings to retrieve up to five passages for the latest user question. Retrieved excerpts are labeled as untrusted data and include document/chunk source labels.

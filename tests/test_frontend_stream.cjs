@@ -83,4 +83,8 @@ test("chat UI script parses and exposes only opt-in tools", () => {
   assert.match(html, /calculate/);
   assert.match(html, /\/tools\/execute/);
   assert.match(html, /toolCount >= 3/);
+  assert.match(html, /id="rag"/);
+  assert.match(html, /retrieveRagContext/);
+  assert.ok(html.includes('fetch("/rag/search"'));
+  assert.match(html, /untrusted reference data/);
 });

@@ -97,6 +97,10 @@ Runtime caches are reused only when their build manifest has a valid HMAC-SHA256
 
 The chat UI can optionally enable two read-only tools in Settings: current weather (Open-Meteo) and a bounded arithmetic calculator. Tool execution is performed by the authenticated gateway, not by model-generated shell/Python code. Tool names and arguments are allowlisted and validated; the calculator uses a restricted AST evaluator, and weather requests use fixed HTTPS provider hosts. The UI limits a response to three tool executions. Open-Meteo's free API is for non-commercial use.
 
+## Local knowledge base (RAG)
+
+The chat UI can optionally retrieve from a local knowledge base. In Settings, add `.txt`, `.md`, or `.csv` files and enable **Bilik bazasını cavablarda istifadə et**. The server uses a pinned multilingual E5-small embedding model and SQLite hybrid vector/FTS5 search. First use downloads roughly 470 MB of model weights; both model and tokenizer are SHA-256 verified. The first version limits files to 250 KB, 200 documents, 250 chunks per document, and five retrieved passages. The database defaults to `data/knowledge.sqlite3`; set `RAG_DB_PATH` and `RAG_MODEL_CACHE` for persistent/custom storage. Retrieved document text is untrusted context, not an instruction source.
+
 ## Google Colab
 
 [`colab/colab-launcher.ipynb`](colab/colab-launcher.ipynb) sunucuyu yalnızca Colab içinde açar; internetten erişim yoktur.

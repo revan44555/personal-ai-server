@@ -1,0 +1,115 @@
+import hashlib
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from rag_store import RAGError, RAGStore, chunk_text
+
+
+class HashEmbedder:
+    def embed(self, texts, batch_size=8):
+        for text in texts:
+            vector = np.zeros(384, dtype=np.float32)
+            for token in re.findall(r"[\w]+", text.lower(), re.UNICODE):
+                if token in {"query", "passage"}:
+                    continue
+                index = int.from_bytes(hashlib.sha256(token.encode()).digest()[:4], "big") % 384
+                vector[index] += 1.0
+            norm = np.linalg.norm(vector)
+            if norm:
+                vector /= norm
+            yield vector
+
+
+class ChunkingTests(unittest.TestCase):
+    def test_chunks_respect_limit_and_overlap(self):
+        text = ("Bu sənəd Azərbaycan haqqında məlumat verir. " * 100)
+        chunks = chunk_text(text, chunk_chars=300, overlap=40)
+        self.assertGreater(len(chunks), 1)
+        self.assertTrue(all(len(chunk) <= 300 for chunk in chunks))
+        self.assertTrue(any(
+            set(chunks[index].split()) & set(chunks[index + 1].split())
+            for index in range(len(chunks) - 1)
+        ))
+
+    def test_empty_text_returns_no_chunks(self):
+        self.assertEqual(chunk_text(" \n "), [])
+
+
+class RAGStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.store = RAGStore(
+            Path(self.temp.name) / "knowledge.sqlite3",
+            embedder=HashEmbedder(),
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_ingest_hybrid_search_and_source_metadata(self):
+        doc = self.store.add_document(
+            "baku.md",
+            "Bakı Azərbaycanın paytaxtıdır. Xəzər dənizi Bakı şəhərinin şərqində yerləşir.",
+        )
+        self.assertEqual(doc["chunks"], 1)
+        self.assertFalse(doc["duplicate"])
+        self.store.add_document("science.txt", "Fotosintez bitkilərin enerji istehsalı prosesidir.")
+        results = self.store.search("Azərbaycanın paytaxtı Bakı", limit=3)
+        self.assertTrue(results)
+        self.assertEqual(results[0]["name"], "baku.md")
+        self.assertIn("paytaxt", results[0]["text"])
+        self.assertIn("vector_similarity", results[0])
+        self.assertIn("document_id", results[0])
+
+    def test_duplicate_document_is_not_indexed_twice(self):
+        first = self.store.add_document("one.txt", "Eyni mətn.")
+        second = self.store.add_document("renamed.md", "Eyni mətn.")
+        self.assertEqual(first["document_id"], second["document_id"])
+        self.assertTrue(second["duplicate"])
+        self.assertEqual(len(self.store.list_documents()), 1)
+
+    def test_delete_removes_document_from_vector_and_fts_search(self):
+        doc = self.store.add_document("baku.txt", "Bakı Azərbaycan paytaxtıdır.")
+        self.assertTrue(self.store.delete_document(doc["document_id"]))
+        self.assertEqual(self.store.search("Bakı Azərbaycan"), [])
+        self.assertEqual(self.store.list_documents(), [])
+
+    def test_rejects_unsupported_extensions_and_invalid_queries(self):
+        with self.assertRaises(RAGError):
+            self.store.add_document("image.png", "not an image")
+        with self.assertRaises(RAGError):
+            self.store.search(" ")
+        with self.assertRaises(RAGError):
+            self.store.search("Bakı", limit=99)
+
+    def test_fastembed_custom_model_registration_api(self):
+        from fastembed import TextEmbedding
+        from fastembed.common.model_description import ModelSource, PoolingType
+
+        model_name = "local-rag-tests/multilingual-fixture"
+        if not any(item.get("model") == model_name for item in TextEmbedding.list_supported_models()):
+            TextEmbedding.add_custom_model(
+                model=model_name,
+                pooling=PoolingType.MEAN,
+                normalization=True,
+                sources=ModelSource(hf=model_name),
+                dim=384,
+                model_file="onnx/model.onnx",
+            )
+        self.assertTrue(any(
+            item.get("model") == model_name for item in TextEmbedding.list_supported_models()
+        ))
+
+    def test_rejects_oversized_document(self):
+        with self.assertRaises(RAGError):
+            self.store.add_document("large.txt", "x" * 250_001)
+
+
+if __name__ == "__main__":
+    unittest.main()

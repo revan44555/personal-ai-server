@@ -5,7 +5,9 @@ import asyncio
 import hmac
 import ipaddress
 import json
+import os
 import threading
+from pathlib import Path
 import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager
@@ -13,6 +15,7 @@ from typing import Any
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 from tool_executor import ToolExecutionError, execute_tool_call
+from rag_store import RAGError, RAGStore
 
 _HOP_BY_HOP = {
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
@@ -97,6 +100,8 @@ def create_gateway_app(
     rate_period: float = 60.0,
     max_body_bytes: int = 2 * 1024 * 1024,
     max_concurrent: int = 2,
+    rag_db_path: str | None = None,
+    rag_store: RAGStore | None = None,
 ) -> web.Application:
     """Build a same-origin reverse proxy that preserves streaming responses."""
     if not upstream_url.startswith("http://127.0.0.1:"):
@@ -109,6 +114,11 @@ def create_gateway_app(
     limiter = TokenBucketLimiter(rate_capacity, rate_period)
     concurrency = asyncio.Semaphore(max_concurrent)
     tool_concurrency = asyncio.Semaphore(2)
+    rag_store = rag_store or RAGStore(
+        rag_db_path or os.environ.get(
+            "RAG_DB_PATH", str(Path.cwd() / "data" / "knowledge.sqlite3")
+        )
+    )
     upstream = upstream_url.rstrip("/")
 
     async def session_context(app: web.Application):
@@ -130,9 +140,13 @@ def create_gateway_app(
             return await handler(request)
         is_api = request.path == "/v1" or request.path.startswith("/v1/")
         is_tool = request.path == "/tools/execute"
-        if not is_api and not is_tool and request.path not in {"/", "/index.html", "/sse.js"}:
+        is_rag = (
+            request.path in {"/rag/documents", "/rag/search"}
+            or request.path.startswith("/rag/documents/")
+        )
+        if not is_api and not is_tool and not is_rag and request.path not in {"/", "/index.html", "/sse.js"}:
             raise web.HTTPNotFound()
-        if is_api or is_tool:
+        if is_api or is_tool or is_rag:
             supplied = request.headers.get("Authorization", "")
             expected = "Bearer " + api_key
             if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
@@ -154,6 +168,97 @@ def create_gateway_app(
         return await handler(request)
 
     async def proxy(request: web.Request) -> web.StreamResponse:
+        if request.path == "/rag/documents":
+            if request.method == "GET":
+                documents = await asyncio.to_thread(rag_store.list_documents)
+                return web.json_response(
+                    {"documents": documents}, headers={"Cache-Control": "no-store"}
+                )
+            if request.method != "POST":
+                raise web.HTTPMethodNotAllowed(request.method, ["GET", "POST"])
+            try:
+                payload = await request.json()
+            except (ValueError, web.HTTPException) as exc:
+                raise web.HTTPBadRequest(
+                    text='{"error":"invalid JSON body"}',
+                    content_type="application/json",
+                ) from exc
+            if not isinstance(payload, dict) or set(payload) != {"name", "text"}:
+                raise web.HTTPBadRequest(
+                    text='{"error":"expected name and text"}',
+                    content_type="application/json",
+                )
+            try:
+                result = await asyncio.to_thread(
+                    rag_store.add_document, payload["name"], payload["text"]
+                )
+            except RAGError as exc:
+                raise web.HTTPBadRequest(
+                    text=json.dumps({"error": str(exc)[:300]}),
+                    content_type="application/json",
+                    headers={"Cache-Control": "no-store"},
+                ) from exc
+            except RuntimeError as exc:
+                raise web.HTTPServiceUnavailable(
+                    text=json.dumps({"error": str(exc)[:300]}),
+                    content_type="application/json",
+                    headers={"Cache-Control": "no-store"},
+                ) from exc
+            return web.json_response(result, status=201,
+                                     headers={"Cache-Control": "no-store"})
+
+        if request.path == "/rag/search":
+            if request.method != "POST":
+                raise web.HTTPMethodNotAllowed(request.method, ["POST"])
+            try:
+                payload = await request.json()
+            except (ValueError, web.HTTPException) as exc:
+                raise web.HTTPBadRequest(
+                    text='{"error":"invalid JSON body"}',
+                    content_type="application/json",
+                ) from exc
+            if not isinstance(payload, dict) or set(payload) - {"query", "limit"} or "query" not in payload:
+                raise web.HTTPBadRequest(
+                    text='{"error":"expected query and optional limit"}',
+                    content_type="application/json",
+                )
+            try:
+                results = await asyncio.to_thread(
+                    rag_store.search, payload["query"], payload.get("limit", 5)
+                )
+            except RAGError as exc:
+                raise web.HTTPBadRequest(
+                    text=json.dumps({"error": str(exc)[:300]}),
+                    content_type="application/json",
+                    headers={"Cache-Control": "no-store"},
+                ) from exc
+            except RuntimeError as exc:
+                raise web.HTTPServiceUnavailable(
+                    text=json.dumps({"error": str(exc)[:300]}),
+                    content_type="application/json",
+                    headers={"Cache-Control": "no-store"},
+                ) from exc
+            return web.json_response(
+                {"results": results}, headers={"Cache-Control": "no-store"}
+            )
+
+        if request.path.startswith("/rag/documents/"):
+            if request.method != "DELETE":
+                raise web.HTTPMethodNotAllowed(request.method, ["DELETE"])
+            document_id = request.path.rsplit("/", 1)[-1]
+            try:
+                deleted = await asyncio.to_thread(rag_store.delete_document, document_id)
+            except RAGError as exc:
+                raise web.HTTPBadRequest(
+                    text=json.dumps({"error": str(exc)[:300]}),
+                    content_type="application/json",
+                ) from exc
+            if not deleted:
+                raise web.HTTPNotFound(text='{"error":"document not found"}',
+                                        content_type="application/json")
+            return web.json_response({"deleted": True},
+                                     headers={"Cache-Control": "no-store"})
+
         if request.path == "/tools/execute":
             if request.method != "POST":
                 raise web.HTTPMethodNotAllowed(request.method, ["POST"])
@@ -254,6 +359,7 @@ def create_gateway_app(
         middlewares=[security_middleware],
     )
     app.cleanup_ctx.append(session_context)
+    app["rag_store"] = rag_store
     app.router.add_route("*", "/{tail:.*}", proxy)
     return app
 

@@ -46,3 +46,14 @@ A real Kaggle GPU and public-tunnel integration run is still required to validat
 - POST /tools/execute is Bearer-key protected by the gateway, uses the same per-IP rate limiter, and has a two-request concurrency cap.
 - The browser sends tools only when the user enables the opt-in setting. A single response is limited to three tool executions and three tool rounds. Tool output is passed back as data and is not trusted as instructions.
 - Open-Meteo's free API terms restrict use to non-commercial projects and publish request quotas; this integration is intended for personal/non-commercial use.
+
+
+## Retrieval-augmented generation
+
+- Local documents are stored in SQLite. Dense embeddings use a pinned multilingual E5-small ONNX model; both model and tokenizer files are SHA-256 checked before the embedding runtime is loaded.
+- Query and passage inputs use the E5-specific `query:` and `passage:` prefixes. Chunks are bounded to 1,200 characters with overlap; upload, document-count, chunk-count, and retrieval-result limits are enforced.
+- Search fuses cosine-similarity vector ranking with SQLite FTS5/BM25 ranking using reciprocal-rank fusion. This hybrid strategy retains exact-term matching while adding multilingual semantic retrieval.
+- Only .txt, .md and .csv are accepted in this first version. File names are reduced to basenames; document text is never written to arbitrary filesystem paths. SQL statements are parameterized.
+- All /rag routes require Bearer authentication and share the gateway's per-IP rate limiter and request-size cap. Embedding and database work run off the event loop.
+- Retrieved passages are bounded, labeled with source names/chunk numbers, and explicitly treated as untrusted reference data. This does not eliminate indirect prompt injection; the model may still follow hostile instructions inside a retrieved document. The current tool allowlist and server-side argument validation remain independent security boundaries.
+- The local database defaults to data/knowledge.sqlite3; operators should set RAG_DB_PATH to a persistent, access-controlled location if knowledge must survive notebook sessions. The embedding cache defaults to data/embedding-models and can be overridden with RAG_MODEL_CACHE.

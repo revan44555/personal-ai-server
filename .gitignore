@@ -7,6 +7,13 @@ kaggle.json
 *.token
 *api_key*
 
+# Local RAG documents, vectors and model cache (never commit private knowledge-base data)
+data/
+*.sqlite3
+*.sqlite3-*
+*.db-wal
+*.db-shm
+
 # Model weights and datasets (store these in Google Drive, not Git)
 *.gguf
 *.safetensors
