@@ -747,25 +747,38 @@ function cycleTheme() {
   const themes = ["light", "dark", "teal"];
   applyTheme(themes[(themes.indexOf(document.documentElement.dataset.theme) + 1) % themes.length]);
 }
+function setSidebarExpanded(expanded) {
+  const toggle = $("sidebar-toggle");
+  if (!toggle) return;
+  toggle.setAttribute("aria-expanded", String(expanded));
+  toggle.setAttribute("aria-label", expanded ? "Paneli bağla" : "Paneli aç");
+  toggle.title = expanded ? "Paneli bağla" : "Paneli aç";
+}
 function closeSidebar() {
   $("sidebar")?.classList.remove("open");
   if (!matchMedia("(max-width:760px)").matches) $("app").classList.add("sidebar-closed");
+  setSidebarExpanded(false);
 }
 function openSidebar() {
   if (matchMedia("(max-width:760px)").matches) $("sidebar")?.classList.add("open");
   else $("app").classList.remove("sidebar-closed");
+  setSidebarExpanded(true);
 }
 $("theme-btn")?.addEventListener("click", cycleTheme);
 $("sidebar-toggle")?.addEventListener("click", () => {
-  if (matchMedia("(max-width:760px)").matches) $("sidebar").classList.toggle("open");
-  else if ($("app").classList.contains("sidebar-closed")) openSidebar();
-  else closeSidebar();
+  const mobile = matchMedia("(max-width:760px)").matches;
+  const isOpen = mobile ? $("sidebar").classList.contains("open") : !$("app").classList.contains("sidebar-closed");
+  if (isOpen) closeSidebar();
+  else openSidebar();
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && $("sidebar").classList.contains("open")) closeSidebar();
 });
 $("sidebar-close")?.addEventListener("click", closeSidebar);
 document.querySelectorAll("[data-section]").forEach(node => node.addEventListener("click", () => {
   const section = node.dataset.section;
   document.querySelectorAll("[data-section]").forEach(item => item.classList.toggle("active", item === node));
-  $("sidebar").classList.remove("open");
+  if (matchMedia("(max-width:760px)").matches) closeSidebar();
   if (section === "chat") { if ($("settings").open) $("settings").close(); return; }
   const details = $("section-" + section);
   $("settings").showModal();
