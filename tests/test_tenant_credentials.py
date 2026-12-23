@@ -67,6 +67,20 @@ class TenantCredentialStoreTests(unittest.TestCase):
         finally:
             store.close()
 
+    def test_tampered_tenant_identity_fails_closed(self):
+        store = TenantCredentialStore(":memory:", "hmac-secret-that-is-at-least-32-characters")
+        try:
+            created = store.create("tenant_delta")
+            digest = store._digest(created["api_key"])
+            store._db.execute(
+                "UPDATE tenant_credentials SET tenant_id=? WHERE token_digest=?",
+                ("../outside", digest),
+            )
+            store._db.commit()
+            self.assertIsNone(store.authenticate("Bearer " + created["api_key"]))
+        finally:
+            store.close()
+
     def test_hmac_key_must_be_long(self):
         with self.assertRaises(CredentialError):
             TenantCredentialStore(":memory:", "short")
