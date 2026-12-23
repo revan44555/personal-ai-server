@@ -327,18 +327,18 @@ class SkillsManager:
                     if len(data) > _MAX_FILE:
                         raise SkillError("A skill resource exceeds the export file limit.")
                     total += len(data)
-                    if total > 16 * 1024 * 1024:
-                        raise SkillError("Skill export exceeds the 16 MiB limit.")
+                    if total > 2 * 1024 * 1024:
+                        raise SkillError("Skill export exceeds the 2 MiB limit.")
                     archive.writestr(name + "/" + relative, data)
         result = buffer.getvalue()
-        if len(result) > 16 * 1024 * 1024:
-            raise SkillError("ZIP export exceeds the 16 MiB download limit.")
+        if len(result) > 2 * 1024 * 1024:
+            raise SkillError("ZIP export exceeds the 2 MiB download limit.")
         return result
 
     def import_zip(self, data: bytes) -> dict[str, Any]:
         """Import skills from ZIP without extracting arbitrary paths or executing scripts."""
-        if not isinstance(data, (bytes, bytearray)) or not data or len(data) > 16 * 1024 * 1024:
-            raise SkillError("ZIP upload must be between 1 byte and 16 MiB.")
+        if not isinstance(data, (bytes, bytearray)) or not data or len(data) > 2 * 1024 * 1024:
+            raise SkillError("ZIP upload must be between 1 byte and 2 MiB.")
         try:
             archive = zipfile.ZipFile(io.BytesIO(data))
         except (zipfile.BadZipFile, OSError) as exc:
@@ -366,8 +366,8 @@ class SkillsManager:
                 if info.file_size < 0 or info.file_size > _MAX_FILE:
                     raise SkillError("A ZIP resource exceeds the 512 KiB file limit.")
                 total += info.file_size
-                if total > 16 * 1024 * 1024:
-                    raise SkillError("ZIP uncompressed content exceeds the 16 MiB limit.")
+                if total > 2 * 1024 * 1024:
+                    raise SkillError("ZIP uncompressed content exceeds the 2 MiB limit.")
                 grouped.setdefault(name, []).append((relative, info))
             existing = {item["name"] for item in self.list_skills()}
             duplicates = existing.intersection(grouped)
