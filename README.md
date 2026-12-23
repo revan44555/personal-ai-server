@@ -110,3 +110,12 @@ The chat UI can optionally retrieve from a local knowledge base. In Settings, ad
 - [Teknik ayrıntılar](docs/REFERENCE.md) · [CUDA derlemesi](docs/kaggle-cuda-build.md) · [Google Drive önbelleği](docs/google-drive-cache-setup.md)
 - Testler: `pip install -r requirements.txt && python -m unittest discover -s tests -v`
 - Lisans: MIT
+
+
+## Claude Code + GitHub MCP
+
+This repository includes an optional [Claude Code](https://github.com/anthropics/claude-code) project setup and GitHub's official read-only MCP server. Install Claude Code, open this repository, run `claude`, then use `/mcp` to complete GitHub OAuth. The committed `.mcp.json` exposes read-only repository, issue, pull-request, and Actions tools; no token is stored in Git.
+
+See [Claude Code + GitHub MCP setup](docs/claude-code-github.md) and the root [CLAUDE.md](CLAUDE.md) for agent instructions.
+
+**Scope:** this config is for Claude Code and compatible MCP hosts. It does not automatically add GitHub tools to Gemma's browser chat; that requires a separate MCP client and server-side execution layer.
