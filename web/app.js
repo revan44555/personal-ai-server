@@ -420,22 +420,28 @@ async function indexRagFiles() {
     return;
   }
   $("rag-add").disabled = true;
+  const outcomes = [];
+  let succeeded = 0;
   try {
     for (const file of files) {
-      if (file.size > 250_000) throw new Error(file.name + ": fayl 250 KB limitini keçir.");
-      const text = await file.text();
-      const response = await fetch("/rag/documents", {
-        method: "POST", headers: headers(),
-        body: JSON.stringify({name: file.name, text})
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.error || file.name + ": indeksləmə xətası.");
-      $("rag-status").textContent = file.name + " indeksləndi (" + payload.chunks + " hissə).";
+      try {
+        if (file.size > 250_000) throw new Error("250 KB limitini keçir.");
+        const text = await file.text();
+        const response = await fetch("/rag/documents", {
+          method: "POST", headers: headers(),
+          body: JSON.stringify({name: file.name, text})
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || "HTTP " + response.status);
+        succeeded++;
+        outcomes.push("✓ " + file.name + " (" + payload.chunks + " hissə)");
+      } catch (error) {
+        outcomes.push("✕ " + file.name + ": " + (error.message || "indeksləmə xətası"));
+      }
     }
+    $("rag-status").textContent = succeeded + "/" + files.length + " fayl indeksləndi. " + outcomes.join(" · ");
     $("rag-files").value = "";
     await refreshRagDocuments();
-  } catch (error) {
-    $("rag-status").textContent = error.message;
   } finally {
     $("rag-add").disabled = false;
   }
