@@ -74,3 +74,12 @@ A real Kaggle GPU and public-tunnel integration run is still required to validat
 - Host telemetry reads RAM from `/proc/meminfo` and free disk space from the runtime filesystem.
 - llama.cpp counters/gauges include prompt and generation throughput, active/deferred requests and context high-watermark. Metrics are snapshots; counters reset when the server restarts.
 - Monitoring endpoints require Bearer auth and share the gateway rate limiter. The gateway does not expose llama-server's internal metrics endpoint directly to unauthenticated tunnel traffic.
+
+
+## Browser credential handling
+
+The chat UI keeps the gateway API key in page memory only and removes legacy `pa_key` values from both Web Storage areas at startup. It does not persist the key across reloads. This reduces exposure from unattended browser profiles and persistent storage, but does not protect the key from malicious same-origin JavaScript while the page is open. The public deployment still uses a shared bearer credential; it is intended for a trusted personal workspace, not multi-user identity or tenant isolation. For multi-user deployment, add individual server-side identities, short-lived scoped sessions in Secure/HttpOnly/SameSite cookies, CSRF protection where applicable, and per-user authorization before exposing the service to untrusted users.
+
+## Frontend accessibility and usability
+
+The chat UI includes a keyboard-visible focus outline, a mobile navigation backdrop, a welcome/quick-prompt state, a recent-chat list, and an automatically refreshed monitoring panel while it is open. These are implementation improvements, not a claim of WCAG conformance. Verify color contrast, keyboard navigation, screen-reader announcements, zoom/reflow and touch target dimensions with automated and manual browser testing against WCAG 2.2 AA.
