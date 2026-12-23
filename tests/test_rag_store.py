@@ -4,6 +4,7 @@ import stat
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import numpy as np
@@ -235,6 +236,41 @@ class RAGStoreTests(unittest.TestCase):
                         "SELECT MAX(version) FROM schema_migrations"
                     ).fetchone()[0],
                     1,
+                )
+
+    def test_failed_pre_migration_backup_aborts_schema_changes(self):
+        import sqlite3
+
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "old-no-backup.sqlite3"
+            with sqlite3.connect(database) as connection:
+                connection.executescript("""
+                    CREATE TABLE documents (
+                        id TEXT PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        sha256 TEXT NOT NULL UNIQUE,
+                        created_at TEXT NOT NULL
+                    );
+                """)
+                connection.execute(
+                    "INSERT INTO documents(id,name,sha256,created_at) VALUES(?,?,?,?)",
+                    ("e" * 32, "old.txt", "f" * 64, "2026-01-01T00:00:00+00:00"),
+                )
+            with patch("sqlite_backup.copy_sqlite_database", side_effect=OSError("disk full")):
+                with self.assertRaisesRegex(RuntimeError, "backup before tenant schema migration"):
+                    RAGStore(database, embedder=HashEmbedder())
+            with sqlite3.connect(database) as connection:
+                columns = {
+                    row[1] for row in connection.execute("PRAGMA table_info(documents)")
+                }
+                self.assertNotIn("tenant_id", columns)
+                self.assertEqual(
+                    connection.execute("SELECT COUNT(*) FROM documents").fetchone()[0], 1,
+                )
+                self.assertIsNone(
+                    connection.execute(
+                        "SELECT name FROM sqlite_master WHERE name='schema_migrations'"
+                    ).fetchone()
                 )
 
     def test_rag_store_rejects_a_newer_unknown_schema_version(self):
