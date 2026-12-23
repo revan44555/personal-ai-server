@@ -25,7 +25,7 @@ MAX_DOCUMENTS = 200
 MAX_CHUNKS_PER_DOCUMENT = 250
 CHUNK_CHARS = 1200
 CHUNK_OVERLAP = 160
-_ALLOWED_SUFFIXES = {".txt", ".md", ".csv"}
+_ALLOWED_SUFFIXES = {".txt", ".md", ".csv", ".pdf", ".docx", ".xlsx"}
 _TOKEN_RE = re.compile(r"[\w]+", re.UNICODE)
 
 
@@ -257,7 +257,7 @@ class RAGStore:
         if not name or len(name) > 180 or any(ord(char) < 32 for char in name):
             raise RAGError("Document name is invalid.")
         if Path(name).suffix.lower() not in _ALLOWED_SUFFIXES:
-            raise RAGError("Only .txt, .md and .csv documents are supported.")
+            raise RAGError("Supported documents: .txt, .md, .csv, .pdf, .docx and .xlsx.")
         return name
 
     def add_document(self, name: str, text: str) -> dict:
