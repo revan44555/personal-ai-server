@@ -22,7 +22,7 @@ Do not describe the service as a fully managed production multi-tenant platform.
 
 | Area | Current protection | Remaining limitation |
 | --- | --- | --- |
-| Gateway | Bearer-key check, request-size cap, concurrency cap, persistent SQLite rate limit; optional HMAC-backed tenant credential registry with local create/list/revoke CLI | No remote identity provider, remote admin API, or token-level inference/tool usage accounting |
+| Gateway | Bearer-key check, request-size cap, concurrency cap, persistent SQLite rate limit; optional HMAC-backed tenant registry with local create/list/revoke/import CLI, daily usage counts, and metadata-only route outcome audit | No remote identity provider/admin API, failed-auth audit, or token-level inference/tool budgets |
 | RAG | SQLite storage, bounded document sizes, file permissions, hybrid retrieval; tenant-scoped list/add/search/delete in tenant mode | Legacy default mode is shared; retrieved text can still influence model output despite prompt separation |
 | Imported Skills | ZIP path/size/ratio checks; scripts are inert; tenant-specific directories with owner-only permissions in tenant mode | Legacy default mode is shared; Skill content is untrusted reference material, not a sandboxed workflow |
 | Document parsing | PDF/DOCX/XLSX input and archive limits | Parser libraries run in the application process; no OS sandbox or resource cgroup |
