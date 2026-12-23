@@ -2,7 +2,7 @@
 
 Status: **partially implemented; opt-in static or persistent tenant mode**.
 
-The gateway supports a static `TENANT_API_KEYS_JSON` map or a persistent SQLite credential registry configured with `TENANT_CREDENTIAL_DB_PATH` and `TENANT_CREDENTIAL_HMAC_KEY`. Tenant identity is derived from the authenticated bearer credential. RAG, Skills, aggregate request throttling, and daily request counts are tenant-scoped in registry mode. Global `/metrics` and `/monitoring` are blocked in tenant mode to prevent cross-tenant telemetry disclosure. The default remains the legacy shared-key mode. This is not a complete production multi-tenant account service; the remaining work is listed below.
+The gateway supports a static `TENANT_API_KEYS_JSON` map or a persistent SQLite credential registry configured with `TENANT_CREDENTIAL_DB_PATH` and `TENANT_CREDENTIAL_HMAC_KEY`. Tenant identity is derived from the authenticated bearer credential. RAG, Skills, aggregate request throttling, and daily request counts are tenant-scoped in registry mode and retained for 365 days. Global `/metrics` and `/monitoring` are blocked in tenant mode to prevent cross-tenant telemetry disclosure. The default remains the legacy shared-key mode. This is not a complete production multi-tenant account service; the remaining work is listed below.
 
 ## 1. Identity and authentication
 
