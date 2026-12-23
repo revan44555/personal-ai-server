@@ -570,7 +570,7 @@ function bytesToBase64(buffer) {
 async function indexRagFiles() {
   const files = [...$("rag-files").files];
   if (!files.length) {
-    $("rag-status").textContent = "Əvvəlcə dəstəklənən sənəd seç (.txt, .md, .csv, .pdf, .docx, .xlsx).";
+    $("rag-status").textContent = "Əvvəlcə dəstəklənən sənəd seç (.txt, .md, .csv, .pdf, .docx, .xlsx, .zip).";
     return;
   }
   $("rag-add").disabled = true;
@@ -579,7 +579,9 @@ async function indexRagFiles() {
   try {
     for (const file of files) {
       try {
-        if (file.size > 250_000) throw new Error("250 KB limitini keçir.");
+        const isZip = file.name.toLowerCase().endsWith(".zip");
+        const sizeLimit = isZip ? 1_000_000 : 250_000;
+        if (file.size > sizeLimit) throw new Error((isZip ? "1 MB" : "250 KB") + " limitini keçir.");
         const content_base64 = bytesToBase64(await file.arrayBuffer());
         const response = await fetch("/rag/documents", {
           method: "POST", headers: headers(),
@@ -588,7 +590,7 @@ async function indexRagFiles() {
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(payload.error || "HTTP " + response.status);
         succeeded++;
-        outcomes.push("✓ " + file.name + " (" + payload.chunks + " hissə)");
+        outcomes.push("✓ " + file.name + " (" + (payload.indexed ? payload.indexed + " sənəd" : payload.chunks + " hissə") + ")");
       } catch (error) {
         outcomes.push("✕ " + file.name + ": " + (error.message || "indeksləmə xətası"));
       }
