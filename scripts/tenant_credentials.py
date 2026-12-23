@@ -1,0 +1,158 @@
+"""Persistent tenant credential registry; only keyed token digests are stored."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+import re
+import secrets
+import sqlite3
+import stat
+import threading
+import uuid
+from pathlib import Path
+from typing import Any
+
+
+_TENANT_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_MIN_TOKEN_LENGTH = 32
+
+
+class CredentialError(ValueError):
+    """Invalid tenant credential operation or configuration."""
+
+
+class TenantCredentialStore:
+    """SQLite-backed tenant credentials with one-way keyed token digests."""
+
+    def __init__(self, path: str | Path, hmac_key: str):
+        if not isinstance(hmac_key, str) or len(hmac_key) < 32:
+            raise CredentialError("Credential HMAC key must contain at least 32 characters.")
+        if not str(path):
+            raise CredentialError("Credential database path is required.")
+        self.path = str(path)
+        self._key = hmac_key.encode("utf-8")
+        self._lock = threading.RLock()
+
+        if self.path != ":memory:":
+            db_path = Path(self.path).expanduser()
+            db_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            flags = os.O_CREAT | os.O_RDWR
+            if hasattr(os, "O_NOFOLLOW"):
+                flags |= os.O_NOFOLLOW
+            fd = os.open(db_path, flags, 0o600)
+            try:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    raise CredentialError("Credential database must be a regular file.")
+                os.fchmod(fd, 0o600)
+            finally:
+                os.close(fd)
+            self.path = str(db_path)
+
+        self._db = sqlite3.connect(self.path, timeout=10, check_same_thread=False)
+        self._db.execute("PRAGMA busy_timeout=10000")
+        self._db.execute("PRAGMA journal_mode=WAL")
+        self._db.execute(
+            """CREATE TABLE IF NOT EXISTS tenant_credentials (
+                credential_id TEXT PRIMARY KEY,
+                token_digest TEXT NOT NULL UNIQUE,
+                tenant_id TEXT NOT NULL,
+                label TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                revoked_at TEXT
+            )"""
+        )
+        self._db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_tenant_credentials_active "
+            "ON tenant_credentials(token_digest) WHERE revoked_at IS NULL"
+        )
+        self._db.commit()
+        if self.path != ":memory:":
+            os.chmod(self.path, 0o600)
+
+    def _digest(self, token: str) -> str:
+        return hmac.new(self._key, token.encode("utf-8"), hashlib.sha256).hexdigest()
+
+    @staticmethod
+    def _validate_tenant(tenant_id: str) -> None:
+        if (not isinstance(tenant_id, str) or not _TENANT_RE.fullmatch(tenant_id)
+                or tenant_id.lower() == "legacy"):
+            raise CredentialError("Tenant ID must be 1-64 safe characters and cannot be 'legacy'.")
+
+    def create(self, tenant_id: str, label: str = "") -> dict[str, str]:
+        self._validate_tenant(tenant_id)
+        if not isinstance(label, str) or len(label) > 80 or any(ord(ch) < 32 for ch in label):
+            raise CredentialError("Credential label must be at most 80 printable characters.")
+        token = secrets.token_urlsafe(36)
+        credential_id = uuid.uuid4().hex
+        digest = self._digest(token)
+        with self._lock:
+            try:
+                self._db.execute("BEGIN IMMEDIATE")
+                self._db.execute(
+                    "INSERT INTO tenant_credentials "
+                    "(credential_id, token_digest, tenant_id, label) VALUES (?, ?, ?, ?)",
+                    (credential_id, digest, tenant_id, label),
+                )
+                self._db.commit()
+            except Exception:
+                self._db.rollback()
+                raise
+        # The raw token is returned once and is never persisted.
+        return {"credential_id": credential_id, "tenant_id": tenant_id,
+                "label": label, "api_key": token}
+
+    def authenticate(self, authorization: str) -> str | None:
+        if not isinstance(authorization, str) or not authorization.startswith("Bearer "):
+            return None
+        token = authorization[7:]
+        if len(token) < _MIN_TOKEN_LENGTH or token.strip() != token:
+            return None
+        digest = self._digest(token)
+        with self._lock:
+            row = self._db.execute(
+                "SELECT tenant_id FROM tenant_credentials "
+                "WHERE token_digest=? AND revoked_at IS NULL",
+                (digest,),
+            ).fetchone()
+        return str(row[0]) if row else None
+
+    def revoke(self, credential_id: str) -> bool:
+        if not isinstance(credential_id, str) or not re.fullmatch(r"[0-9a-f]{32}", credential_id):
+            raise CredentialError("Credential ID is invalid.")
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                cursor = self._db.execute(
+                    "UPDATE tenant_credentials SET revoked_at=CURRENT_TIMESTAMP "
+                    "WHERE credential_id=? AND revoked_at IS NULL",
+                    (credential_id,),
+                )
+                self._db.commit()
+                return cursor.rowcount == 1
+            except Exception:
+                self._db.rollback()
+                raise
+
+    def list_credentials(self, tenant_id: str | None = None) -> list[dict[str, Any]]:
+        query = (
+            "SELECT credential_id, tenant_id, label, created_at, revoked_at "
+            "FROM tenant_credentials"
+        )
+        params: tuple[str, ...] = ()
+        if tenant_id is not None:
+            self._validate_tenant(tenant_id)
+            query += " WHERE tenant_id=?"
+            params = (tenant_id,)
+        query += " ORDER BY created_at, credential_id"
+        with self._lock:
+            rows = self._db.execute(query, params).fetchall()
+        return [
+            {"credential_id": row[0], "tenant_id": row[1], "label": row[2],
+             "created_at": row[3], "revoked_at": row[4], "active": row[4] is None}
+            for row in rows
+        ]
+
+    def close(self) -> None:
+        with self._lock:
+            self._db.close()
