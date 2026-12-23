@@ -438,6 +438,11 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(usage), 1)
                 self.assertEqual(usage[0]["category"], "rag")
                 self.assertEqual(usage[0]["request_count"], 1)
+                audit = admin.list_audit_events("tenant_registry")
+                self.assertEqual(len(audit), 1)
+                self.assertEqual(audit[0]["category"], "rag")
+                self.assertEqual(audit[0]["method"], "GET")
+                self.assertEqual(audit[0]["status_code"], 200)
                 self.assertTrue(admin.revoke(created["credential_id"]))
             finally:
                 admin.close()
