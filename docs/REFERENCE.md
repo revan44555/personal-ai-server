@@ -252,6 +252,8 @@ Create a private backup (destination must not already exist):
 
 The utility verifies the copied database with `PRAGMA integrity_check` and writes the backup with mode `0600`. Back up `TENANT_CREDENTIAL_HMAC_KEY` separately in a secret manager; the credential database alone cannot authenticate existing keys.
 
+On the first startup that migrates an existing pre-tenant RAG database, `RAGStore` also creates a verified automatic backup next to the database with a `.pre-tenant-migration-*.sqlite3` suffix. Keep that file private and copy it to independent backup storage; it is not a substitute for a scheduled backup policy.
+
 To restore, stop the gateway and every process using the destination database first. Ensure no destination `-wal` or `-shm` sidecars remain, then run:
 
     python scripts/sqlite_backup.py restore backups/knowledge.backup.sqlite3 data/knowledge.sqlite3 --replace
