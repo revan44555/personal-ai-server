@@ -32,6 +32,7 @@ _MAX_FILE = 512 * 1024
 _MAX_TOTAL = 4 * 1024 * 1024
 _MAX_FILES = 80
 _MAX_SKILLS = 100
+_MAX_SKILL_ZIP_RATIO = 100
 _MAX_BODY_CONTEXT = 12_000
 _MAX_REFERENCE_CONTEXT = 6_000
 def _tokens(value: str) -> set[str]:
@@ -356,8 +357,10 @@ class SkillsManager:
                 raise SkillError("ZIP archive is empty or contains too many files.")
             grouped: dict[str, list[tuple[str, zipfile.ZipInfo]]] = {}
             total = 0
+            seen_paths: set[str] = set()
             for info in infos:
-                parts = PurePosixPath(_safe_relative(info.filename)).parts
+                normalized_name = info.filename.replace("\\\\", "/")
+                parts = PurePosixPath(_safe_relative(normalized_name)).parts
                 if len(parts) < 2:
                     raise SkillError("Each skill must be inside its own named directory.")
                 name = parts[0]
@@ -366,12 +369,23 @@ class SkillsManager:
                 mode = (info.external_attr >> 16) & 0xFFFF
                 if stat.S_ISLNK(mode):
                     raise SkillError("ZIP symbolic links are not allowed.")
+                if info.flag_bits & 0x1:
+                    raise SkillError("Encrypted skill ZIP entries are not allowed.")
+                if info.file_size < 0 or info.file_size > _MAX_FILE:
+                    raise SkillError("A ZIP resource exceeds the 512 KiB file limit.")
+                if info.file_size and info.compress_size == 0:
+                    raise SkillError("ZIP contains an invalid compressed entry.")
+                if (info.compress_size
+                        and info.file_size / info.compress_size > _MAX_SKILL_ZIP_RATIO):
+                    raise SkillError("ZIP compression ratio exceeds the 100:1 safety limit.")
                 relative = _safe_relative(PurePosixPath(*parts[1:]).as_posix())
+                full_path = (name + "/" + relative).casefold()
+                if full_path in seen_paths:
+                    raise SkillError("ZIP contains duplicate resource paths.")
+                seen_paths.add(full_path)
                 suffix = Path(relative).suffix.lower()
                 if relative not in {"SKILL.md", "LICENSE", "LICENSE.txt", "NOTICE", "NOTICE.md", ".skill-state.json"} and suffix not in _TEXT_SUFFIXES:
                     raise SkillError("ZIP contains an unsupported resource type.")
-                if info.file_size < 0 or info.file_size > _MAX_FILE:
-                    raise SkillError("A ZIP resource exceeds the 512 KiB file limit.")
                 total += info.file_size
                 if total > 2 * 1024 * 1024:
                     raise SkillError("ZIP uncompressed content exceeds the 2 MiB limit.")
@@ -391,7 +405,10 @@ class SkillsManager:
                     staging = Path(tempfile.mkdtemp(prefix=".skill-zip-", dir=self.root))
                     staged.append((staging, self._folder(name)))
                     for relative, info in entries:
-                        content = archive.read(info)
+                        try:
+                            content = archive.read(info)
+                        except (RuntimeError, zipfile.BadZipFile, OSError) as exc:
+                            raise SkillError("ZIP resource could not be read safely.") from exc
                         if len(content) != info.file_size:
                             raise SkillError("ZIP resource size mismatch.")
                         try:
