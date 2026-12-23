@@ -1,6 +1,8 @@
 import asyncio
 import base64
 import io
+import os
+import stat
 import tempfile
 import sys
 import zipfile
@@ -34,6 +36,23 @@ class LimiterTests(unittest.TestCase):
         self.assertEqual(retry, 5.0)
         clock.now = 5.0
         self.assertTrue(limiter.allow("ip")[0])
+
+    def test_existing_parent_directory_permissions_are_preserved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            parent = Path(directory) / "shared"
+            parent.mkdir()
+            os.chmod(parent, 0o755)
+            limiter = SQLiteTokenBucketLimiter(
+                str(parent / "limits.sqlite3"), "private-api-key"
+            )
+            try:
+                self.assertEqual(stat.S_IMODE(parent.stat().st_mode), 0o755)
+                self.assertEqual(
+                    stat.S_IMODE((parent / "limits.sqlite3").stat().st_mode),
+                    0o600,
+                )
+            finally:
+                limiter.close()
 
     def test_bucket_count_is_bounded(self):
         limiter = TokenBucketLimiter(1, 60, max_clients=2)
