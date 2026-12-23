@@ -125,6 +125,46 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         rest = await response.read()
         self.assertEqual(rest, b"second")
 
+    async def test_rag_rejects_invalid_base64_upload(self):
+        response = await self.gateway.post(
+            "/rag/documents",
+            json={"name": "notes.txt", "content_base64": "not-valid-base64!"},
+            headers={"Authorization": "Bearer test-secret"},
+        )
+        self.assertEqual(response.status, 400)
+        self.assertIn("base64", (await response.json())["error"])
+
+    async def test_rag_accepts_binary_upload_payload_and_extracts_text(self):
+        class FakeRAG:
+            def __init__(self):
+                self.added = None
+
+            def add_document(self, name, text):
+                self.added = (name, text)
+                return {"document_id": "a" * 32, "name": name, "chunks": 1, "duplicate": False}
+
+            def list_documents(self):
+                return []
+
+        fake = FakeRAG()
+        app = create_gateway_app(
+            str(self.upstream.make_url("/")).rstrip("/"),
+            "test-secret",
+            rag_store=fake,
+        )
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        try:
+            response = await client.post(
+                "/rag/documents",
+                json={"name": "notes.md", "content_base64": "U2FsYW0gZHVueWE="},
+                headers={"Authorization": "Bearer test-secret"},
+            )
+            self.assertEqual(response.status, 201)
+            self.assertEqual(fake.added, ("notes.md", "Salam dunya"))
+        finally:
+            await client.close()
+
     async def test_rate_limit_returns_429_and_retry_after(self):
         app = create_gateway_app(
             str(self.upstream.make_url("/")).rstrip("/"),
