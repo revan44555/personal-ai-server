@@ -424,6 +424,10 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
             admin = TenantCredentialStore(db_path, hmac_key)
             try:
+                usage = admin.usage_summary("tenant_registry")
+                self.assertEqual(len(usage), 1)
+                self.assertEqual(usage[0]["category"], "rag")
+                self.assertEqual(usage[0]["request_count"], 1)
                 self.assertTrue(admin.revoke(created["credential_id"]))
             finally:
                 admin.close()
