@@ -602,5 +602,52 @@ $("save-settings").addEventListener("click", () => {
   checkState();
 });
 
+function applyTheme(theme) {
+  const themes = ["light", "dark", "teal"];
+  const selected = themes.includes(theme) ? theme : "light";
+  document.documentElement.dataset.theme = selected;
+  store.set("localStorage", "pa_theme", selected);
+  const next = selected === "light" ? "dark" : selected === "dark" ? "teal" : "light";
+  const labels = {light: "Açıq rejim", dark: "Qara rejim", teal: "Mavi-yaşıl rejim"};
+  const icons = {light: "☼", dark: "☾", teal: "◈"};
+  const control = $("theme-btn");
+  if (control) {
+    control.textContent = icons[selected];
+    control.title = "Cari: " + labels[selected] + " · Növbəti: " + labels[next];
+    control.setAttribute("aria-label", "Rəng rejimi: " + labels[selected] + ". Dəyişmək üçün basın.");
+  }
+}
+function cycleTheme() {
+  const themes = ["light", "dark", "teal"];
+  applyTheme(themes[(themes.indexOf(document.documentElement.dataset.theme) + 1) % themes.length]);
+}
+function closeSidebar() {
+  $("sidebar")?.classList.remove("open");
+  if (!matchMedia("(max-width:760px)").matches) $("app").classList.add("sidebar-closed");
+}
+function openSidebar() {
+  if (matchMedia("(max-width:760px)").matches) $("sidebar")?.classList.add("open");
+  else $("app").classList.remove("sidebar-closed");
+}
+$("theme-btn")?.addEventListener("click", cycleTheme);
+$("sidebar-toggle")?.addEventListener("click", () => {
+  if (matchMedia("(max-width:760px)").matches) $("sidebar").classList.toggle("open");
+  else if ($("app").classList.contains("sidebar-closed")) openSidebar();
+  else closeSidebar();
+});
+$("sidebar-close")?.addEventListener("click", closeSidebar);
+document.querySelectorAll("[data-section]").forEach(node => node.addEventListener("click", () => {
+  const section = node.dataset.section;
+  document.querySelectorAll("[data-section]").forEach(item => item.classList.toggle("active", item === node));
+  $("sidebar").classList.remove("open");
+  if (section === "chat") { if ($("settings").open) $("settings").close(); return; }
+  const details = $("section-" + section);
+  $("settings").showModal();
+  if (details) {
+    details.open = true;
+    details.scrollIntoView({block: "start", behavior: "smooth"});
+  }
+}));
+applyTheme(store.get("localStorage", "pa_theme") || "light");
 render(); toBottom(true); checkState();
 setInterval(checkState, 30000);
