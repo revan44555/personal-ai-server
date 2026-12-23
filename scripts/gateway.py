@@ -271,6 +271,10 @@ def create_gateway_app(
             tenant_skills_root = skills_manager.root / "tenants"
             if tenant_skills_root.is_symlink():
                 raise web.HTTPInternalServerError(text="Tenant Skills storage path is unsafe.")
+            tenant_skills_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+            if tenant_skills_root.is_symlink():
+                raise web.HTTPInternalServerError(text="Tenant Skills storage path is unsafe.")
+            os.chmod(tenant_skills_root, 0o700)
             active_skills_manager = SkillsManager(
                 tenant_skills_root / tenant_id, private=True,
             )
