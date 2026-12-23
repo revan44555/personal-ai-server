@@ -110,12 +110,20 @@ def create_gateway_app(
     rag_store: RAGStore | None = None,
     skills_manager: SkillsManager | None = None,
     rate_limit_db_path: str | None = None,
+    tenant_api_keys: dict[str, str] | None = None,
 ) -> web.Application:
     """Build a same-origin reverse proxy that preserves streaming responses."""
     if not upstream_url.startswith("http://127.0.0.1:"):
         raise ValueError("Gateway upstream must be a loopback HTTP URL.")
     if not api_key or not api_key.strip():
-        raise ValueError("A non-empty API key is required for the public gateway.")
+        raise ValueError("A non-empty API key is required for gateway rate-limit identity.")
+    if tenant_api_keys is not None:
+        if (not isinstance(tenant_api_keys, dict) or not tenant_api_keys
+                or any(not isinstance(key, str) or not key.strip() for key in tenant_api_keys)
+                or any(not isinstance(tenant, str) or not __import__("re").fullmatch(r"[A-Za-z0-9_-]{1,64}", tenant)
+                       for tenant in tenant_api_keys.values())
+                or len(set(tenant_api_keys.values())) != len(tenant_api_keys)):
+            raise ValueError("Tenant API keys must map unique valid tenant IDs to non-empty keys.")
     if max_body_bytes < 1 or max_concurrent < 1:
         raise ValueError("Body and concurrency limits must be positive.")
 
@@ -168,15 +176,26 @@ def create_gateway_app(
             raise web.HTTPNotFound()
         if is_api or is_tool or is_rag or is_monitoring or is_skills:
             supplied = request.headers.get("Authorization", "")
-            expected = "Bearer " + api_key
-            if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
+            tenant_id = "legacy"
+            if tenant_api_keys is None:
+                expected = "Bearer " + api_key
+                authenticated = hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
+            else:
+                authenticated = False
+                for candidate_key, candidate_tenant in tenant_api_keys.items():
+                    candidate = "Bearer " + candidate_key
+                    if hmac.compare_digest(supplied.encode("utf-8"), candidate.encode("utf-8")):
+                        tenant_id = candidate_tenant
+                        authenticated = True
+            if not authenticated:
                 raise web.HTTPUnauthorized(
                     text='{"error":"unauthorized"}',
                     content_type="application/json",
                     headers={"Cache-Control": "no-store"},
                 )
+            request["tenant_id"] = tenant_id
             allowed, retry_after = await asyncio.to_thread(
-                limiter.allow, _client_identity(request)
+                limiter.allow, tenant_id + ":" + _client_identity(request)
             )
             if not allowed:
                 raise web.HTTPTooManyRequests(
@@ -190,11 +209,16 @@ def create_gateway_app(
         return await handler(request)
 
     async def proxy(request: web.Request) -> web.StreamResponse:
+        tenant_id = request.get("tenant_id", "legacy")
+        active_skills_manager = (
+            SkillsManager(active_skills_manager.root / "tenants" / tenant_id)
+            if tenant_api_keys is not None else skills_manager
+        )
         if request.path == "/skills":
             if request.method != "GET":
                 raise web.HTTPMethodNotAllowed(request.method, ["GET"])
             return web.json_response(
-                {"skills": skills_manager.list_skills()},
+                {"skills": active_skills_manager.list_skills()},
                 headers={"Cache-Control": "no-store"},
             )
 
@@ -212,7 +236,7 @@ def create_gateway_app(
             if not isinstance(repo, str) or not isinstance(ref, str):
                 raise web.HTTPBadRequest(text='{"error":"repo and ref must be strings"}', content_type="application/json")
             try:
-                result = await asyncio.to_thread(skills_manager.install_recommended, repo, ref)
+                result = await asyncio.to_thread(active_skills_manager.install_recommended, repo, ref)
             except SkillError as exc:
                 raise web.HTTPBadRequest(text=json.dumps({"error": str(exc)}), content_type="application/json") from exc
             return web.json_response(result, headers={"Cache-Control": "no-store"})
@@ -221,7 +245,7 @@ def create_gateway_app(
             if request.method != "GET":
                 raise web.HTTPMethodNotAllowed(request.method, ["GET"])
             try:
-                archive = await asyncio.to_thread(skills_manager.export_zip)
+                archive = await asyncio.to_thread(active_skills_manager.export_zip)
             except SkillError as exc:
                 raise web.HTTPBadRequest(text=json.dumps({"error": str(exc)}), content_type="application/json") from exc
             return web.Response(body=archive, content_type="application/zip",
@@ -233,7 +257,7 @@ def create_gateway_app(
                 raise web.HTTPMethodNotAllowed(request.method, ["POST"])
             try:
                 archive = await request.read()
-                result = await asyncio.to_thread(skills_manager.import_zip, archive)
+                result = await asyncio.to_thread(active_skills_manager.import_zip, archive)
             except SkillError as exc:
                 raise web.HTTPBadRequest(text=json.dumps({"error": str(exc)[:300]}), content_type="application/json") from exc
             return web.json_response(result, status=201, headers={"Cache-Control": "no-store"})
@@ -256,7 +280,7 @@ def create_gateway_app(
                                           content_type="application/json")
             try:
                 result = await asyncio.to_thread(
-                    skills_manager.import_github, payload["repo"], payload["path"],
+                    active_skills_manager.import_github, payload["repo"], payload["path"],
                     payload.get("ref", "main"),
                 )
             except SkillError as exc:
@@ -272,7 +296,7 @@ def create_gateway_app(
             if request.method != "GET":
                 raise web.HTTPMethodNotAllowed(request.method, ["GET"])
             result = await asyncio.to_thread(
-                skills_manager.activate, request.query.get("query", "")
+                active_skills_manager.activate, request.query.get("query", "")
             )
             return web.json_response(result, headers={"Cache-Control": "no-store"})
 
@@ -289,7 +313,7 @@ def create_gateway_app(
                                               content_type="application/json")
                 try:
                     result = await asyncio.to_thread(
-                        skills_manager.set_enabled, name, payload["enabled"]
+                        active_skills_manager.set_enabled, name, payload["enabled"]
                     )
                 except SkillError as exc:
                     raise web.HTTPBadRequest(text=json.dumps({"error": str(exc)}),
@@ -297,7 +321,7 @@ def create_gateway_app(
                 return web.json_response(result, headers={"Cache-Control": "no-store"})
             if request.method == "DELETE":
                 try:
-                    deleted = await asyncio.to_thread(skills_manager.remove, name)
+                    deleted = await asyncio.to_thread(active_skills_manager.remove, name)
                 except SkillError as exc:
                     raise web.HTTPBadRequest(text=json.dumps({"error": str(exc)}),
                                               content_type="application/json") from exc
@@ -349,7 +373,7 @@ def create_gateway_app(
 
         if request.path == "/rag/documents":
             if request.method == "GET":
-                documents = await asyncio.to_thread(rag_store.list_documents)
+                documents = await asyncio.to_thread(rag_store.list_documents, tenant_id=tenant_id)
                 return web.json_response(
                     {"documents": documents}, headers={"Cache-Control": "no-store"}
                 )
@@ -397,6 +421,7 @@ def create_gateway_app(
                                 rag_store.add_document,
                                 f"{archive_label}/{member_name}",
                                 member_text,
+                                tenant_id=tenant_id,
                             ))
                         return web.json_response(
                             {"archive": archive_label, "indexed": len(results),
@@ -409,7 +434,8 @@ def create_gateway_app(
                 else:
                     extracted = payload["text"]
                 result = await asyncio.to_thread(
-                    rag_store.add_document, payload["name"], extracted
+                    rag_store.add_document, payload["name"], extracted,
+                    tenant_id=tenant_id,
                 )
             except (RAGError, DocumentParseError) as exc:
                 raise web.HTTPBadRequest(
@@ -443,7 +469,8 @@ def create_gateway_app(
                 )
             try:
                 results = await asyncio.to_thread(
-                    rag_store.search, payload["query"], payload.get("limit", 5)
+                    rag_store.search, payload["query"], payload.get("limit", 5),
+                    tenant_id=tenant_id,
                 )
             except RAGError as exc:
                 raise web.HTTPBadRequest(
@@ -466,7 +493,7 @@ def create_gateway_app(
                 raise web.HTTPMethodNotAllowed(request.method, ["DELETE"])
             document_id = request.path.rsplit("/", 1)[-1]
             try:
-                deleted = await asyncio.to_thread(rag_store.delete_document, document_id)
+                deleted = await asyncio.to_thread(rag_store.delete_document, document_id, tenant_id=tenant_id)
             except RAGError as exc:
                 raise web.HTTPBadRequest(
                     text=json.dumps({"error": str(exc)[:300]}),
