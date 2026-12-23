@@ -139,7 +139,7 @@ def create_gateway_app(
 
     @web.middleware
     async def security_middleware(request: web.Request, handler):
-        body_limit = 16 * 1024 * 1024 if request.path == "/skills/import-zip" else max_body_bytes
+        body_limit = max_body_bytes
         if request.content_length is not None and request.content_length > body_limit:
             raise web.HTTPRequestEntityTooLarge(max_size=body_limit,
                                                 actual_size=request.content_length)
