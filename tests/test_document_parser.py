@@ -6,7 +6,7 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from document_parser import DocumentParseError, extract_document_text
+from document_parser import DocumentParseError, extract_document_text, extract_zip_documents
 
 
 class DocumentParserTests(unittest.TestCase):
@@ -66,6 +66,40 @@ class DocumentParserTests(unittest.TestCase):
     def test_rejects_malformed_office_file(self):
         with self.assertRaisesRegex(DocumentParseError, "valid ZIP"):
             extract_document_text("broken.docx", b"not a zip archive")
+
+    def test_zip_extracts_supported_documents_without_disk_extraction(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_STORED) as archive:
+            archive.writestr("notes/hello.txt", "Salam ZIP")
+            archive.writestr("table.csv", "name,value\\nBaku,1")
+            archive.writestr("ignored.exe", b"not executable")
+        documents = extract_zip_documents("bundle.zip", buffer.getvalue())
+        self.assertEqual([name for name, _ in documents], ["notes/hello.txt", "table.csv"])
+        self.assertEqual(extract_document_text(documents[0][0], documents[0][1]), "Salam ZIP")
+
+    def test_zip_rejects_path_traversal(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_STORED) as archive:
+            archive.writestr("../outside.txt", "unsafe")
+        with self.assertRaisesRegex(DocumentParseError, "unsafe path"):
+            extract_zip_documents("bundle.zip", buffer.getvalue())
+
+    def test_zip_rejects_high_compression_ratio(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("notes.txt", "0" * 200_000)
+        with self.assertRaisesRegex(DocumentParseError, "100:1"):
+            extract_zip_documents("bundle.zip", buffer.getvalue())
+
+    def test_zip_rejects_nested_archives(self):
+        nested = io.BytesIO()
+        with zipfile.ZipFile(nested, "w") as archive:
+            archive.writestr("inner.txt", "hello")
+        outer = io.BytesIO()
+        with zipfile.ZipFile(outer, "w") as archive:
+            archive.writestr("inner.zip", nested.getvalue())
+        with self.assertRaisesRegex(DocumentParseError, "Nested ZIP"):
+            extract_zip_documents("bundle.zip", outer.getvalue())
 
 
 if __name__ == "__main__":
