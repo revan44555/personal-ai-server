@@ -125,6 +125,30 @@ class SkillsManagerTests(unittest.TestCase):
         with self.assertRaises(SkillError):
             self.manager.import_zip(self.manager.export_zip())
 
+    def test_zip_import_rejects_windows_path_traversal_and_duplicate_paths(self):
+        import io, zipfile
+        traversal = io.BytesIO()
+        with zipfile.ZipFile(traversal, "w") as archive:
+            archive.writestr("demo\\\\..\\\\escape\\\\SKILL.md", skill_text("escape"))
+        with self.assertRaises(SkillError):
+            self.manager.import_zip(traversal.getvalue())
+
+        duplicate = io.BytesIO()
+        with zipfile.ZipFile(duplicate, "w") as archive:
+            archive.writestr("demo/SKILL.md", skill_text("demo"))
+            archive.writestr("demo/skill.md", skill_text("demo"))
+        with self.assertRaisesRegex(SkillError, "duplicate"):
+            self.manager.import_zip(duplicate.getvalue())
+
+    def test_zip_import_rejects_high_compression_ratio(self):
+        import io, zipfile
+        archive_data = io.BytesIO()
+        with zipfile.ZipFile(archive_data, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("demo/SKILL.md", skill_text("demo"))
+            archive.writestr("demo/reference.txt", "A" * 100_000)
+        with self.assertRaisesRegex(SkillError, "100:1"):
+            self.manager.import_zip(archive_data.getvalue())
+
     def test_github_import_fetches_skill_and_resources_but_never_runs_scripts(self):
         body = skill_text()
         reference = "# PDF reference\nUse pypdf for merging.\n"
