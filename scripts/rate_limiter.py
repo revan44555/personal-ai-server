@@ -35,12 +35,13 @@ class SQLiteTokenBucketLimiter:
 
         if path != ":memory:":
             db_path = Path(path)
+            # Apply restrictive permissions only to directories this code creates.
+            # Never change the mode of an existing caller-managed parent directory.
             db_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            try:
-                os.chmod(db_path.parent, 0o700)
-            except OSError:
-                pass
-            fd = os.open(db_path, os.O_CREAT | os.O_RDWR, 0o600)
+            flags = os.O_CREAT | os.O_RDWR
+            if hasattr(os, "O_NOFOLLOW"):
+                flags |= os.O_NOFOLLOW
+            fd = os.open(db_path, flags, 0o600)
             os.close(fd)
             os.chmod(db_path, 0o600)
 
